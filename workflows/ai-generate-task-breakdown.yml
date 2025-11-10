@@ -1,0 +1,177 @@
+name: Step 4-1 AI 任务拆分
+
+on:
+  issues:
+    types: [opened, labeled]
+
+permissions:
+  id-token: write
+  issues: write
+  contents: write
+  pull-requests: write
+
+jobs:
+  generate-task-breakdown:
+    if: >-
+      github.event.issue != null &&
+      contains(github.event.issue.labels.*.name, 'ai-task-breakdown') &&
+      github.event.issue.state == 'open'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Ensure Issue Branches Exist
+        id: ensure_branches
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const issueNumber = context.payload.issue.number;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            const mainBranch = 'main';
+            const issueBranch = `feature/issue-${issueNumber}`;
+            const workBranch = `auto/task-breakdown-issue-${issueNumber}`;
+
+            async function getRef(branch) {
+              return github.rest.git.getRef({
+                owner,
+                repo,
+                ref: `heads/${branch}`,
+              });
+            }
+
+            async function ensureBranch(branch, baseSha) {
+              try {
+                const ref = await getRef(branch);
+                core.info(`Branch ${branch} already exists at ${ref.data.object.sha}`);
+                return ref.data.object.sha;
+              } catch (error) {
+                if (error.status === 404) {
+                  core.info(`Creating branch ${branch} from ${baseSha}`);
+                  await github.rest.git.createRef({
+                    owner,
+                    repo,
+                    ref: `refs/heads/${branch}`,
+                    sha: baseSha,
+                  });
+                  const createdRef = await getRef(branch);
+                  core.info(`Branch ${branch} created at ${createdRef.data.object.sha}`);
+                  return createdRef.data.object.sha;
+                }
+                throw error;
+              }
+            }
+
+            const mainRef = await getRef(mainBranch);
+            const mainSha = mainRef.data.object.sha;
+            core.info(`Main branch ${mainBranch} at ${mainSha}`);
+
+            const issueSha = await ensureBranch(issueBranch, mainSha);
+            await ensureBranch(workBranch, issueSha);
+
+            core.setOutput('issue_branch', issueBranch);
+            core.setOutput('work_branch', workBranch);
+
+      - name: Checkout Work Branch
+        uses: actions/checkout@v4
+        with:
+          ref: auto/task-breakdown-issue-${{ github.event.issue.number }}
+          fetch-depth: 0
+
+      - name: Prepare Directory Structure
+        run: |
+          mkdir -p docs/task-breakdown
+
+      - name: Generate Task Breakdown
+        id: generate_doc
+        uses: anthropics/claude-code-action@v1.0.15
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          settings: |
+            {
+              "env": {
+                "ANTHROPIC_BASE_URL": "${{ secrets.AI_PROXY_GATEWAY_URL }}"
+              }
+            }
+          prompt: |
+            你是一名资深交付经理与技术负责人，需要基于上游设计产物、现有项目实现生成《任务拆分文档》，并在完成后推送到当前工作分支、创建/更新PR。
+
+            【分支策略】
+            1. **Issue 主分支**: `feature/issue-${{ github.event.issue.number }}` - 聚合该 Issue 所有阶段产物
+            2. **工作分支**: `auto/task-breakdown-issue-${{ github.event.issue.number }}` - 自动化任务拆分产物分支
+            3. **PR 目标**: 所有任务拆分阶段的 PR base 均为 Issue 主分支
+            4. **人工合并**: 完成后由人工将 Issue 主分支合入 main
+
+            【输入信息】
+            - 当前 Issue 标题与正文
+            - 需求分析文档：`docs/requirements/issue-${{ github.event.issue.number }}.md`
+            - 架构设计文档：`docs/architecture/issue-${{ github.event.issue.number }}.md`
+            - 概要设计文档：`docs/high-level-design/issue-${{ github.event.issue.number }}.md`
+            - 若任何前置文档缺失，请在输出文档中以 ❓ 显示缺口
+
+            【任务清单】
+            1. `mkdir -p docs/task-breakdown`
+            2. 读取上述前置文档（若存在）
+            3. 生成任务拆分文档并写入 `docs/task-breakdown/issue-${{ github.event.issue.number }}.md`
+            4. 可选：`git fetch origin feature/issue-${{ github.event.issue.number }}` + `git merge feature/issue-${{ github.event.issue.number }}` 保持同步
+            5. 如有变更：`git add` + `git commit -m "feat: task breakdown for issue #${{ github.event.issue.number }}"`
+            6. 推送：`git push -u origin auto/task-breakdown-issue-${{ github.event.issue.number }}`（首次）或 `git push`
+            7. `gh pr create --base feature/issue-${{ github.event.issue.number }}` 创建/更新 PR，标题 `任务拆分文档 - Issue #${{ github.event.issue.number }}`
+            8. PR 说明：含目的、UTC 时间、关键拆分策略、风险/依赖
+            9. 输出精简操作日志（读写文件、Git 操作、PR 链接）
+
+            【文档编写原则】
+            - 体现与概要设计、架构设计的映射关系
+            - 采用 Driver → Option → Decision 记录关键拆分策略
+            - 明确任务粒度、类型、复杂度、前置条件，缺失信息以 ❓ 标记
+            - 涵盖跨团队协作、资源依赖、测试/验收安排
+            - 使用表格/列表保持结构化可读性
+            - 时间需要通过`date`命令获取当前时间
+
+            【输出格式（Markdown）】
+            # 任务拆分文档
+            > Issue: #${{ github.event.issue.number }} ｜ 标题: ${{ github.event.issue.title }}
+
+            ## 1. 阶段目标与范围
+            - 任务拆分目标
+            - 与概要设计/架构设计的关联
+            - 范围与非范围／假设（缺失以 ❓ 标记）
+
+            ## 2. 任务总览
+            | 序号 | 任务名称 | 类型(后端/前端/测试/运维/文档等) | 复杂度(S/M/L) | 前置任务 | 产出物 | 验收标准 |
+            |------|----------|-----------------------------------|---------------|----------|--------|-----------|
+
+            ## 3. 模块/组件映射
+            | 模块/组件 | 关联任务 | 负责人建议 | 风险/注意事项 |
+            |-----------|----------|------------|----------------|
+
+            ## 4. 里程碑与节奏
+            - 里程碑列表（日期/交付目标/责任人）
+            - 风险预警与缓冲策略
+
+            ## 5. 质量与测试策略
+            - 单元/集成测试要求
+            - 验收环境、数据准备
+            - 度量指标与监控
+
+            ## 6. 资源与依赖
+            | 资源/团队 | 依赖内容 | 状态 | 责任人 | 备注 |
+            |-----------|----------|------|--------|------|
+
+            ## 7. 风险与缓解
+            | 风险 | 影响 | 概率 | 缓解策略 | 预警信号 |
+            |------|------|------|-----------|-----------|
+
+            ## 8. 待确认事项 (❓)
+            - ❓ ...
+
+            【执行注意事项】
+            - 所有表格需确保 Markdown 语法正确且列对齐
+            - 需引用前置文档中的关键约束；缺失信息需在「待确认事项」列出
+            - 输出操作日志包含文件写入、Git 提交、推送与 PR 链接
+
+          claude_args: |
+            --model "claude-sonnet-4-20250514"
+            --system-prompt "You are a bilingual senior delivery lead with strong engineering background."
+            --allowedTools "Read,Write,Bash(git:*),Bash(mkdir:*),Bash(gh pr:*),Bash(gh issue:*),Bash(date)"

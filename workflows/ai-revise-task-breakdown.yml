@@ -1,0 +1,190 @@
+name: Step 4-3 AI 任务拆分修订
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  id-token: write
+  actions: read
+  issues: write
+  contents: write
+  pull-requests: write
+
+jobs:
+  claude-revise:
+    if: contains(github.event.comment.body, format('@{0}', vars.BOT_NAME))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate Issue Stage
+        id: validate_stage
+        uses: actions/github-script@v7
+        env:
+          EXPECTED_LABEL: ai-task-breakdown
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const prNumber = context.issue.number;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const expectedLabel = process.env.EXPECTED_LABEL;
+
+            const { data: pr } = await github.rest.pulls.get({
+              owner,
+              repo,
+              pull_number: prNumber
+            });
+
+            const patterns = [
+              /feature\/issue[-/](\d+)/i,
+              /auto\/[^\n]*issue[-/](\d+)/i,
+              /issue[-\s#:/](\d+)/i,
+              /#(\d+)/
+            ];
+
+            const sources = [
+              pr.head?.ref,
+              pr.base?.ref,
+              pr.title,
+              pr.body
+            ].filter(Boolean);
+
+            let issueNumber = null;
+            for (const source of sources) {
+              for (const pattern of patterns) {
+                const match = source.match(pattern);
+                if (match) {
+                  issueNumber = match[1];
+                  break;
+                }
+              }
+              if (issueNumber) break;
+            }
+
+            if (!issueNumber) {
+              core.warning('未能从 PR 信息推断关联 Issue 编号，任务拆分修订将跳过。');
+              core.setOutput('issue_number', '');
+              core.setOutput('should_run', 'false');
+              core.setOutput('reason', '未找到关联 Issue 编号');
+              return;
+            }
+
+            const issueNumberInt = parseInt(issueNumber, 10);
+            if (Number.isNaN(issueNumberInt)) {
+              core.warning(`解析得到的 Issue 编号无效: ${issueNumber}`);
+              core.setOutput('issue_number', '');
+              core.setOutput('should_run', 'false');
+              core.setOutput('reason', '解析到的 Issue 编号无效');
+              return;
+            }
+
+            const { data: issue } = await github.rest.issues.get({
+              owner,
+              repo,
+              issue_number: issueNumberInt
+            });
+
+            const labels = issue.labels.map(label =>
+              typeof label === 'string' ? label : label.name
+            );
+
+            const hasExpectedLabel = labels.includes(expectedLabel);
+
+            core.setOutput('issue_number', issueNumberInt.toString());
+
+            if (!hasExpectedLabel) {
+              core.warning(`Issue #${issueNumberInt} 当前标签 [${labels.join(', ')}] 不包含阶段标签 "${expectedLabel}"，任务拆分修订已跳过。`);
+              core.setOutput('should_run', 'false');
+              core.setOutput('reason', `Issue 缺少阶段标签 ${expectedLabel}`);
+              return;
+            }
+
+            core.info(`Issue #${issueNumberInt} 已包含阶段标签 "${expectedLabel}"，继续执行任务拆分修订。`);
+            core.setOutput('should_run', 'true');
+            core.setOutput('reason', '');
+
+      - name: Checkout PR branch
+        if: steps.validate_stage.outputs.should_run == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get PR details
+        id: pr_details
+        if: steps.validate_stage.outputs.should_run == 'true'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const pr = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.issue.number
+            });
+            core.setOutput('branch', pr.data.head.ref);
+            core.setOutput('base_branch', pr.data.base.ref);
+            core.setOutput('pr_title', pr.data.title);
+            core.setOutput('pr_body', pr.data.body || '');
+
+            const issueMatch = pr.data.title.match(/#(\d+)/);
+            if (issueMatch) {
+              core.setOutput('issue_number', issueMatch[1]);
+            } else {
+              core.setOutput('issue_number', '');
+            }
+
+      - name: Checkout PR branch
+        if: steps.validate_stage.outputs.should_run == 'true'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch origin ${{ steps.pr_details.outputs.branch }}
+          git checkout ${{ steps.pr_details.outputs.branch }}
+
+      - name: Revise Task Breakdown Document with Claude
+        id: revise_doc
+        if: steps.validate_stage.outputs.should_run == 'true'
+        uses: anthropics/claude-code-action@v1.0.15
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          settings: |
+            {
+              "env": {
+                "ANTHROPIC_BASE_URL": "${{ secrets.AI_PROXY_GATEWAY_URL }}"
+              }
+            }
+          prompt: |
+            你是一名资深交付经理兼技术负责人，需要根据最新的用户评审意见修订《任务拆分文档》并保持其可执行性。
+
+            【用户评审意见】
+            ${{ github.event.comment.body }}
+
+            【任务要求】
+            1. 阅读用户评审意见，整理需要修复的事项。
+            2. 读取 `docs/task-breakdown/issue-${{ steps.pr_details.outputs.issue_number }}.md`
+            3. 若存在：
+               - 需求分析文档 `docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md`
+               - 架构设计文档 `docs/architecture/issue-${{ steps.pr_details.outputs.issue_number }}.md`
+               - 概要设计文档 `docs/high-level-design/issue-${{ steps.pr_details.outputs.issue_number }}.md`
+            4. 确保任务粒度、依赖关系、里程碑、测试策略等满足评审意见中的要求；缺失信息以 ❓ 标记并加入「待确认事项」。
+            5. 使用 Write 工具覆盖更新文档。
+            6. 提交信息：`fix: revise task breakdown based on Codex review`
+            7. 推送到当前 PR 分支。
+            8. 输出修订摘要（列出关键修改、剩余风险/疑问）。
+
+            【执行步骤】
+            1. Read -> docs/task-breakdown/issue-${{ steps.pr_details.outputs.issue_number }}.md
+            2. 可选 Read -> docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md
+            3. 可选 Read -> docs/architecture/issue-${{ steps.pr_details.outputs.issue_number }}.md
+            4. 可选 Read -> docs/high-level-design/issue-${{ steps.pr_details.outputs.issue_number }}.md
+            5. 按照用户评审意见逐项完善后 Write -> docs/task-breakdown/issue-${{ steps.pr_details.outputs.issue_number }}.md
+            6. git status
+            7. git add docs/task-breakdown/issue-${{ steps.pr_details.outputs.issue_number }}.md
+            8. git commit -m "fix: revise task breakdown based on Codex review"
+            9. git push origin ${{ steps.pr_details.outputs.branch }}
+            10. 输出修订摘要
+
+          claude_args: |
+            --model "claude-sonnet-4-20250514"
+            --system-prompt "You are a bilingual senior delivery lead focused on precise, actionable breakdowns."
+            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(gh:*)"

@@ -1,0 +1,53 @@
+name: 需求提交
+description: 策划或业务方提交原始需求
+title: "[需求] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## 需求提交表单
+        请详细描述您的需求，AI 系统将自动生成需求分析文档并进行交叉评审。
+
+  - type: textarea
+    id: background
+    attributes:
+      label: 需求描述
+      description: 为什么要做这个需求？解决什么问题？
+      placeholder: 详细描述需求的业务背景和价值
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 需求详情
+      description: 详细描述需求的具体内容
+      placeholder: |
+        请详细描述：
+        1. 用户故事
+        2. 功能点
+        3. 交互流程
+        4. 预期结果
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: 验收标准
+      description: 如何判断需求已完成？
+      placeholder: |
+        1. 验收标准1
+        2. 验收标准2
+        3. ...
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: 补充说明
+      description: 其他需要补充的信息
+      placeholder: 可以添加原型图、竞品分析、参考资料等
+    validations:
+      required: false

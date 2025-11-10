@@ -1,0 +1,170 @@
+name: Step 2-2 AI 架构设计评审
+
+on:
+  pull_request:
+    types: [opened]
+    paths:
+      - 'docs/architecture/issue-*.md'
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: write
+
+jobs:
+  codex-review:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      final_message: ${{ steps.run_codex.outputs.final-message }}
+    steps:
+      - name: Validate Issue Stage
+        id: validate_stage
+        uses: actions/github-script@v7
+        env:
+          EXPECTED_LABEL: ai-arch-design
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const pr = context.payload.pull_request;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const expectedLabel = process.env.EXPECTED_LABEL;
+
+            const patterns = [
+              /feature\/issue[-/](\d+)/i,
+              /auto\/[^\n]*issue[-/](\d+)/i,
+              /issue[-\s#:/](\d+)/i,
+              /#(\d+)/
+            ];
+
+            const sources = [
+              pr.head?.ref,
+              pr.base?.ref,
+              pr.title,
+              pr.body
+            ].filter(Boolean);
+
+            let issueNumber = null;
+            for (const source of sources) {
+              for (const pattern of patterns) {
+                const match = source.match(pattern);
+                if (match) {
+                  issueNumber = match[1];
+                  break;
+                }
+              }
+              if (issueNumber) break;
+            }
+
+            if (!issueNumber) {
+              core.warning('未能从 PR 信息推断关联 Issue 编号，架构评审将跳过。');
+              core.setOutput('issue_number', '');
+              core.setOutput('should_run', 'false');
+              core.setOutput('reason', '未找到关联 Issue 编号');
+              return;
+            }
+
+            const issueNumberInt = parseInt(issueNumber, 10);
+            if (Number.isNaN(issueNumberInt)) {
+              core.warning(`解析得到的 Issue 编号无效: ${issueNumber}`);
+              core.setOutput('issue_number', '');
+              core.setOutput('should_run', 'false');
+              core.setOutput('reason', '解析到的 Issue 编号无效');
+              return;
+            }
+
+            const { data: issue } = await github.rest.issues.get({
+              owner,
+              repo,
+              issue_number: issueNumberInt,
+            });
+
+            const labels = issue.labels.map(label =>
+              typeof label === 'string' ? label : label.name
+            );
+
+            const hasExpectedLabel = labels.includes(expectedLabel);
+
+            core.setOutput('issue_number', issueNumberInt.toString());
+
+            if (!hasExpectedLabel) {
+              core.warning(`Issue #${issueNumberInt} 当前标签 [${labels.join(', ')}] 不包含阶段标签 "${expectedLabel}"，架构评审已跳过。`);
+              core.setOutput('should_run', 'false');
+              core.setOutput('reason', `Issue 缺少阶段标签 ${expectedLabel}`);
+              return;
+            }
+
+            core.info(`Issue #${issueNumberInt} 已包含阶段标签 "${expectedLabel}"，继续执行架构评审。`);
+            core.setOutput('should_run', 'true');
+            core.setOutput('reason', '');
+
+      - name: Checkout
+        if: steps.validate_stage.outputs.should_run == 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: refs/pull/${{ github.event.pull_request.number }}/merge
+
+      - name: Pre-fetch base and head refs for the PR
+        if: steps.validate_stage.outputs.should_run == 'true'
+        run: |
+          git fetch --no-tags origin \
+            ${{ github.event.pull_request.base.ref }} \
+            +refs/pull/${{ github.event.pull_request.number }}/head
+
+      - name: Run Codex Review
+        id: run_codex
+        if: steps.validate_stage.outputs.should_run == 'true'
+        uses: openai/codex-action@v1
+        env:
+          AI_PROXY_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        with:
+          allow-bots: true
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          model: ${{ secrets.CODEX_MODEL }}
+          prompt: |
+            This is PR #${{ github.event.pull_request.number }} for ${{ github.repository }}.
+            Base SHA: ${{ github.event.pull_request.base.sha }}
+            Head SHA: ${{ github.event.pull_request.head.sha }}
+
+            Review ONLY the changes introduced by the PR that modify architecture design documents.
+            Assess the soundness of the proposed architecture, highlight potential risks, missing considerations, or inconsistencies with earlier stages.
+            Provide concrete, actionable feedback and reference specific lines when possible.
+            Start your review comment with "@${{ vars.BOT_NAME }} " and do not append any signature or trailing name.
+            Your comment should be in Chinese.
+
+            Pull request title and body:
+            ----
+            ${{ github.event.pull_request.title }}
+            ${{ github.event.pull_request.body }}
+          codex-args: |
+            -c "model_providers.ai-proxy={ name = 'ai-proxy', base_url = '${{ secrets.AI_PROXY_GATEWAY_URL }}/openai/v1', env_key = 'AI_PROXY_API_KEY', wire_api='responses' }"
+            -c model_provider="ai-proxy"
+
+  post_feedback:
+    runs-on: ubuntu-latest
+    needs: codex-review
+    if: needs.codex-review.outputs.final_message != ''
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Report Codex feedback
+        uses: actions/github-script@v7
+        env:
+          CODEX_FINAL_MESSAGE: ${{ needs.codex-review.outputs.final_message }}
+        with:
+          github-token: ${{ secrets.PAT_TOKEN }}
+          script: |
+            const finalMessage = (process.env.CODEX_FINAL_MESSAGE || '').trim();
+            if (finalMessage.length === 0) {
+              return;
+            }
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.payload.pull_request.number,
+              body: finalMessage,
+            });

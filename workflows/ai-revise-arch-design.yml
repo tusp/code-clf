@@ -1,0 +1,192 @@
+name: Step 2-3 AI 架构设计修订
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  id-token: write
+  actions: read
+  issues: write
+  contents: write
+  pull-requests: write
+
+jobs:
+  claude-revise:
+    if: contains(github.event.comment.body, format('@{0}', vars.BOT_NAME))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate Issue Stage
+        id: validate_stage
+        uses: actions/github-script@v7
+        env:
+          EXPECTED_LABEL: ai-arch-design
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const prNumber = context.issue.number;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const expectedLabel = process.env.EXPECTED_LABEL;
+
+            const { data: pr } = await github.rest.pulls.get({
+              owner,
+              repo,
+              pull_number: prNumber
+            });
+
+            const patterns = [
+              /feature\/issue[-/](\d+)/i,
+              /auto\/[^\n]*issue[-/](\d+)/i,
+              /issue[-\s#:/](\d+)/i,
+              /#(\d+)/
+            ];
+
+            const sources = [
+              pr.head?.ref,
+              pr.base?.ref,
+              pr.title,
+              pr.body
+            ].filter(Boolean);
+
+            let issueNumber = null;
+            for (const source of sources) {
+              for (const pattern of patterns) {
+                const match = source.match(pattern);
+                if (match) {
+                  issueNumber = match[1];
+                  break;
+                }
+              }
+              if (issueNumber) break;
+            }
+
+            if (!issueNumber) {
+              core.warning('未能从 PR 信息推断关联 Issue 编号，架构修订将跳过。');
+              core.setOutput('issue_number', '');
+              core.setOutput('should_run', 'false');
+              core.setOutput('reason', '未找到关联 Issue 编号');
+              return;
+            }
+
+            const issueNumberInt = parseInt(issueNumber, 10);
+            if (Number.isNaN(issueNumberInt)) {
+              core.warning(`解析得到的 Issue 编号无效: ${issueNumber}`);
+              core.setOutput('issue_number', '');
+              core.setOutput('should_run', 'false');
+              core.setOutput('reason', '解析到的 Issue 编号无效');
+              return;
+            }
+
+            const { data: issue } = await github.rest.issues.get({
+              owner,
+              repo,
+              issue_number: issueNumberInt
+            });
+
+            const labels = issue.labels.map(label =>
+              typeof label === 'string' ? label : label.name
+            );
+
+            const hasExpectedLabel = labels.includes(expectedLabel);
+
+            core.setOutput('issue_number', issueNumberInt.toString());
+
+            if (!hasExpectedLabel) {
+              core.warning(`Issue #${issueNumberInt} 当前标签 [${labels.join(', ')}] 不包含阶段标签 "${expectedLabel}"，架构修订已跳过。`);
+              core.setOutput('should_run', 'false');
+              core.setOutput('reason', `Issue 缺少阶段标签 ${expectedLabel}`);
+              return;
+            }
+
+            core.info(`Issue #${issueNumberInt} 已包含阶段标签 "${expectedLabel}"，继续执行架构修订。`);
+            core.setOutput('should_run', 'true');
+            core.setOutput('reason', '');
+
+      - name: Checkout PR branch
+        if: steps.validate_stage.outputs.should_run == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get PR details
+        id: pr_details
+        if: steps.validate_stage.outputs.should_run == 'true'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const pr = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.issue.number
+            });
+            core.setOutput('branch', pr.data.head.ref);
+            core.setOutput('base_branch', pr.data.base.ref);
+            core.setOutput('pr_title', pr.data.title);
+            core.setOutput('pr_body', pr.data.body || '');
+
+            const issueMatch = pr.data.title.match(/#(\d+)/);
+            if (issueMatch) {
+              core.setOutput('issue_number', issueMatch[1]);
+            } else {
+              core.setOutput('issue_number', '');
+            }
+
+      - name: Checkout PR branch
+        if: steps.validate_stage.outputs.should_run == 'true'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch origin ${{ steps.pr_details.outputs.branch }}
+          git checkout ${{ steps.pr_details.outputs.branch }}
+
+      - name: Revise Architecture Design Document with Claude
+        id: revise_doc
+        if: steps.validate_stage.outputs.should_run == 'true'
+        uses: anthropics/claude-code-action@v1.0.15
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          settings: |
+            {
+              "env": {
+                "ANTHROPIC_BASE_URL": "${{ secrets.AI_PROXY_GATEWAY_URL }}"
+              }
+            }
+          prompt: |
+            你是一名资深解决方案与系统架构师，需要根据最新的用户评审意见修订《架构设计文档》，并保持文档结构与质量。
+
+            【用户评审意见】
+            ${{ github.event.comment.body }}
+
+            【任务要求】
+            1. 阅读用户评审意见，归纳待处理的问题与建议。
+            2. 读取当前架构设计文档：`docs/architecture/issue-${{ steps.pr_details.outputs.issue_number }}.md`
+            3. 若存在需求分析文档，可作为对照：`docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md`（若不存在需在文档中标注 ❓ 说明缺失）。
+            4. 根据评审意见修订文档，确保：
+               - 架构方案支撑已确认的业务目标与约束
+               - 对新增假设或缺失信息用 ❓ 标明并写入「待确认事项」
+               - 对关键设计决策给出 Driver → Option → Decision 的逻辑
+               - 保留或补充 Mermaid 图、表格、列表的 Markdown 格式
+               - 将新增风险或后续工作同步到对应章节
+            5. 对每条用户评审意见给出处理结论；无法立即处理的需在文档或摘要中用 ❓ 标注后续跟进。
+            6. 使用 Write 工具覆盖写回文档。
+            7. 提交信息：`fix: revise architecture design based on Codex review`
+            8. 推送到当前 PR 分支。
+            9. 输出简短修订摘要（列出主要修改点、未解决的问题等）。
+
+            【执行步骤】
+            1. Read -> docs/architecture/issue-${{ steps.pr_details.outputs.issue_number }}.md
+            2. 可选：Read -> docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md（存在时）
+            3. 根据评审意见更新文档
+            4. Write -> docs/architecture/issue-${{ steps.pr_details.outputs.issue_number }}.md
+            5. git status
+            6. 如有变更：`git add docs/architecture/issue-${{ steps.pr_details.outputs.issue_number }}.md`
+            7. 提交：`git commit -m "fix: revise architecture design based on Codex review"`
+            8. 推送：`git push origin ${{ steps.pr_details.outputs.branch }}`
+            9. 输出修订摘要（关注关键模块、非功能策略、风险/待确认更新）
+
+          claude_args: |
+            --model "claude-sonnet-4-20250514"
+            --system-prompt "You are a bilingual senior solution & software architect focused on actionable architecture guidance."
+            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(gh:*)"

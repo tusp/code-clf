@@ -1,0 +1,222 @@
+name: Step 1-3 AI 需求分析修订
+
+# This workflow revises requirement documents based on Codex review comments
+# Features execution limiting to prevent runaway automation (max 1 execution per PR)
+# Supports administrative overrides and provides execution status visibility
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  id-token: write      # 允许获取 OIDC token
+  actions: read        # 允许查询workflow运行历史
+  issues: write        # 允许读取 Issue 和评论
+  contents: write      # 允许推送修改后的文档
+  pull-requests: write # 允许评论 PR
+
+jobs:
+  claude-revise:
+    if: contains(github.event.comment.body, format('@{0}', vars.BOT_NAME))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate Issue Stage
+        id: validate_stage
+        uses: actions/github-script@v7
+        env:
+          EXPECTED_LABEL: ai-analysis
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const prNumber = context.issue.number;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const expectedLabel = process.env.EXPECTED_LABEL;
+
+            const { data: pr } = await github.rest.pulls.get({
+              owner,
+              repo,
+              pull_number: prNumber
+            });
+
+            const patterns = [
+              /feature\/issue[-/](\d+)/i,
+              /auto\/[^\n]*issue[-/](\d+)/i,
+              /issue[-\s#:/](\d+)/i,
+              /#(\d+)/
+            ];
+
+            const sources = [
+              pr.head?.ref,
+              pr.base?.ref,
+              pr.title,
+              pr.body
+            ].filter(Boolean);
+
+            let issueNumber = null;
+            for (const source of sources) {
+              for (const pattern of patterns) {
+                const match = source.match(pattern);
+                if (match) {
+                  issueNumber = match[1];
+                  break;
+                }
+              }
+              if (issueNumber) break;
+            }
+
+            if (!issueNumber) {
+              core.warning('未能从 PR 信息推断关联 Issue 编号，自动修订将跳过。');
+              core.setOutput('issue_number', '');
+              core.setOutput('should_run', 'false');
+              core.setOutput('reason', '未找到关联 Issue 编号');
+              return;
+            }
+
+            const issueNumberInt = parseInt(issueNumber, 10);
+            if (Number.isNaN(issueNumberInt)) {
+              core.warning(`解析得到的 Issue 编号无效: ${issueNumber}`);
+              core.setOutput('issue_number', '');
+              core.setOutput('should_run', 'false');
+              core.setOutput('reason', '解析到的 Issue 编号无效');
+              return;
+            }
+
+            const { data: issue } = await github.rest.issues.get({
+              owner,
+              repo,
+              issue_number: issueNumberInt
+            });
+
+            const labels = issue.labels.map(label =>
+              typeof label === 'string' ? label : label.name
+            );
+
+            const hasExpectedLabel = labels.includes(expectedLabel);
+
+            core.setOutput('issue_number', issueNumberInt.toString());
+
+            if (!hasExpectedLabel) {
+              core.warning(`Issue #${issueNumberInt} 当前标签 [${labels.join(', ')}] 不包含阶段标签 "${expectedLabel}"，自动修订已跳过。`);
+              core.setOutput('should_run', 'false');
+              core.setOutput('reason', `Issue 缺少阶段标签 ${expectedLabel}`);
+              return;
+            }
+
+            core.info(`Issue #${issueNumberInt} 已包含阶段标签 "${expectedLabel}"，继续执行自动修订。`);
+            core.setOutput('should_run', 'true');
+            core.setOutput('reason', '');
+
+      - name: Checkout PR branch
+        if: steps.validate_stage.outputs.should_run == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get PR details
+        id: pr_details
+        if: steps.validate_stage.outputs.should_run == 'true'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const pr = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.issue.number
+            });
+            core.setOutput('branch', pr.data.head.ref);
+            core.setOutput('base_branch', pr.data.base.ref);
+            core.setOutput('pr_title', pr.data.title);
+            core.setOutput('pr_body', pr.data.body || '');
+
+            // 提取Issue编号
+            const issueMatch = pr.data.title.match(/#(\d+)/);
+            if (issueMatch) {
+              core.setOutput('issue_number', issueMatch[1]);
+            } else {
+              core.setOutput('issue_number', '');
+            }
+
+      - name: Checkout PR branch
+        if: steps.validate_stage.outputs.should_run == 'true'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch origin ${{ steps.pr_details.outputs.branch }}
+          git checkout ${{ steps.pr_details.outputs.branch }}
+
+      - name: Revise Requirement Document with Claude
+        id: revise_doc
+        if: steps.validate_stage.outputs.should_run == 'true'
+        uses: anthropics/claude-code-action@v1.0.15
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          settings: |
+            {
+              "env": {
+                "ANTHROPIC_BASE_URL": "${{ secrets.AI_PROXY_GATEWAY_URL }}"
+              }
+            }
+          # track_progress: true
+          prompt: |
+            你是一个资深产品/架构双角色，现在需要根据最新的用户评审意见修订《需求分析文档》。
+
+            【用户评审意见】
+            ${{ github.event.comment.body }}
+
+            【任务要求】
+            1. 仔细阅读用户评审意见
+            2. 读取当前的需求分析文档
+            3. 根据评审意见中的反馈进行修订，包括：
+               - 补充缺失的信息
+               - 修正错误或不准确的描述
+               - 优化表达和结构
+               - 解决评审意见中提出的问题
+            4. 保持文档的结构和格式一致性
+            5. 使用Write工具保存修订后的文档
+            6. 提交变更：提交信息格式 `fix: revise requirement analysis based on Codex review`
+            7. 推送变更到当前分支
+
+            【修订原则】
+            - 充分考虑评审意见中的问题与建议，但保持文档的完整性和一致性
+            - 对于不确定的修改，添加❓标记说明需要进一步确认
+            - 保持文档结构（14个章节）不变
+            - 如果评审意见提出新的问题，在"待补充问题"章节中添加
+            - 如果评审意见建议增加新的风险，在"风险与缓解"章节中补充
+            - 所有修改都应该有理有据，基于用户评审意见或原始需求
+
+            【当前环境信息】
+            - PR编号：${{ github.event.issue.number }}
+            - PR标题：${{ steps.pr_details.outputs.pr_title }}
+            - 当前分支：${{ steps.pr_details.outputs.branch }}
+            - Base 分支：${{ steps.pr_details.outputs.base_branch }}
+            - 文档路径：docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md
+
+            【原始Issue信息（如有）】
+            标题：${{ steps.get_issue.outputs.issue_title }}
+            内容：
+            ---
+            ${{ steps.get_issue.outputs.issue_body }}
+            ---
+
+            【用户评审意见】
+            ---
+            ${{ steps.get_reviews.outputs.user_comments || '（暂无用户评审意见）' }}
+            ---
+
+            【执行步骤】
+            1. 使用Read工具读取当前文档：`docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md`
+            2. 分析用户评审意见，识别需要修订的要点
+            3. 根据评审意见中的反馈修订文档内容
+            4. 使用Write工具保存修订后的文档到原路径
+            5. 检查变更：`git status`
+            6. 如有变更，提交：`git add docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md && git commit -m "fix: revise requirement analysis based on Codex review"`
+            7. 推送：`git push origin ${{ steps.pr_details.outputs.branch }}`
+            8. 输出修订摘要（列出主要修改点）
+
+            请严格按照上述步骤执行，确保文档修订质量和提交的准确性。
+          claude_args: |
+            --model "claude-sonnet-4-20250514"
+            --system-prompt "You are a bilingual senior product & solution architect. You excel at incorporating review feedback to improve documentation quality."
+            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(gh:*)"

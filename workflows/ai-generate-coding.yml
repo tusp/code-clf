@@ -1,0 +1,162 @@
+name: Step 5-1 AI 编码
+
+on:
+  issues:
+    types: [opened, labeled]
+
+permissions:
+  id-token: write
+  issues: write
+  contents: write
+  pull-requests: write
+  actions: write
+  
+
+jobs:
+  coding-implementation:
+    if: >-
+      github.event.issue != null &&
+      contains(github.event.issue.labels.*.name, 'ai-coding') &&
+      github.event.issue.state == 'open'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Ensure Issue Branches Exist
+        id: ensure_branches
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const issueNumber = context.payload.issue.number;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            const mainBranch = 'main';
+            const issueBranch = `feature/issue-${issueNumber}`;
+            const workBranch = `auto/coding-issue-${issueNumber}`;
+
+            async function getRef(branch) {
+              return github.rest.git.getRef({
+                owner,
+                repo,
+                ref: `heads/${branch}`,
+              });
+            }
+
+            async function ensureBranch(branch, baseSha) {
+              try {
+                const ref = await getRef(branch);
+                core.info(`Branch ${branch} already exists at ${ref.data.object.sha}`);
+                return ref.data.object.sha;
+              } catch (error) {
+                if (error.status === 404) {
+                  core.info(`Creating branch ${branch} from ${baseSha}`);
+                  await github.rest.git.createRef({
+                    owner,
+                    repo,
+                    ref: `refs/heads/${branch}`,
+                    sha: baseSha,
+                  });
+                  const createdRef = await getRef(branch);
+                  core.info(`Branch ${branch} created at ${createdRef.data.object.sha}`);
+                  return createdRef.data.object.sha;
+                }
+                throw error;
+              }
+            }
+
+            const mainRef = await getRef(mainBranch);
+            const mainSha = mainRef.data.object.sha;
+            core.info(`Main branch ${mainBranch} at ${mainSha}`);
+
+            const issueSha = await ensureBranch(issueBranch, mainSha);
+            await ensureBranch(workBranch, issueSha);
+
+            core.setOutput('issue_branch', issueBranch);
+            core.setOutput('work_branch', workBranch);
+
+      - name: Checkout Work Branch
+        uses: actions/checkout@v4
+        with:
+          ref: auto/coding-issue-${{ github.event.issue.number }}
+          fetch-depth: 0
+
+      - name: Ensure Coding Summary Directory
+        run: |
+          mkdir -p docs/coding
+
+      - name: Implement Coding Tasks
+        id: implement_changes
+        uses: anthropics/claude-code-action@v1.0.15
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          settings: |
+            {
+              "env": {
+                "ANTHROPIC_BASE_URL": "${{ secrets.AI_PROXY_GATEWAY_URL }}"
+              }
+            }
+          prompt: |
+            你是一名资深技术负责人，需要依据上游设计产物、现有项目实现，直接在代码库中完成《编码实施阶段》的实际开发工作，并将结果推送至当前工作分支、创建/更新 PR。
+
+            【分支策略】
+            1. **Issue 主分支**: `feature/issue-${{ github.event.issue.number }}`
+            2. **工作分支**: `auto/coding-issue-${{ github.event.issue.number }}`
+            3. **PR Base**: Issue 主分支
+            4. **合并策略**: 人工审查通过后再合并至 main
+
+            【输入信息】
+            - Issue 标题与正文
+            - 需求分析文档：`docs/requirements/issue-${{ github.event.issue.number }}.md`
+            - 架构设计文档：`docs/architecture/issue-${{ github.event.issue.number }}.md`
+            - 概要设计文档：`docs/high-level-design/issue-${{ github.event.issue.number }}.md`
+            - 任务拆分文档：`docs/task-breakdown/issue-${{ github.event.issue.number }}.md`
+            - 缺失资料需以 ❓ 标记，并在结果中列出待确认项
+
+            【开发任务清单】
+            1. 审阅代码库结构，定位需修改或新增的模块。
+            2. 根据任务拆分逐项实现功能，修改/新增代码、配置、脚本、测试等。
+            3. 若需要文档同步，更新相关 Markdown（包含 `docs/coding/issue-${{ github.event.issue.number }}.md` 实施记录）。
+            4. 保持现有风格和约定，新增文件需放在合适目录。
+            5. 如存在可运行的测试命令（优先检测 package.json scripts / pytest / go test 等），在实现后执行并记录结果；无法确定则说明原因。
+            6. `git add` 已修改文件。
+            7. `git commit -m "feat: implement coding tasks for issue #${{ github.event.issue.number }}"`
+            8. 推送并创建/更新 PR，标题 `编码实施 - Issue #${{ github.event.issue.number }}`，PR 内容包含：实现概述、主要改动点、测试结果、剩余风险或问题。
+            9. 输出包含文件清单、测试摘要、后续建议的操作日志。
+
+            【实施原则】
+            - 以可运行代码为核心产出，避免仅输出方案说明。
+            - 需要遵循上游设计约束，若发现矛盾需在结果中指出。
+            - 提供必要的异常处理、日志、边界条件覆盖。
+            - 若存在数据库或外部依赖变更，提供迁移脚本或配置说明。
+            - 所有 TODO、临时假设需显式列出。
+
+            【实施记录模板（可写入 docs/coding/issue-${{ github.event.issue.number }}.md）】
+            # 编码实施记录
+            > Issue: #${{ github.event.issue.number }} ｜ 标题: ${{ github.event.issue.title }}
+
+            ## 1. 关键改动概览
+            - ...
+
+            ## 2. 代码与配置更新
+            - 模块/文件 → 变动摘要
+
+            ## 3. 测试与验证
+            - 执行命令与结果
+            - 若未执行测试，请说明原因
+
+            ## 4. 风险与后续事项
+            - 风险/假设/待办
+
+            ## 5. 参考资料
+            - 引用的上游文档或讨论
+
+            【执行注意事项】
+            - 在提交前使用 `git status` 确认待提交文件。
+            - 若 PR 已存在，更新 PR 描述并避免重复创建。
+            - 所有命令输出需纳入日志。
+
+          claude_args: |
+            --model "claude-sonnet-4-20250514"
+            --system-prompt "You are a bilingual principal engineer focusing on delivering production-ready code changes."
+            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(mkdir:*),Bash(gh pr:*),Bash(gh issue:*),Bash(npm:*),Bash(yarn:*),Bash(pnpm:*),Bash(pip:*),Bash(pytest:*),Bash(go:*),Bash(cargo:*),Bash(powershell:*),Bash(make:*),Bash(npx:*),Bash(./*),Bash(bash:*),Bash(python:*),Bash(node:*),Bash(date)"
