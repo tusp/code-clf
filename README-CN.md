@@ -2,6 +2,8 @@
 
 一个智能的 GitHub 仓库模板，使用 AI 代理自动化整个软件开发生命周期。从需求分析到代码实现，本模板利用 Claude AI 和 OpenAI Codex，通过自动化的 GitHub Actions 加速你的开发流程。
 
+> 查看英文版本: [README.md](README.md)
+
 ## 概览
 
 该模板将 GitHub Issue 转化为全自动开发流水线。当你创建一个带需求的 Issue 后，AI 代理会自动执行：

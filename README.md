@@ -2,6 +2,8 @@
 
 An intelligent GitHub repository template that uses AI agents to automate the entire software development lifecycle. From requirement analysis to code implementation, this template leverages Claude AI and OpenAI Codex, and accelerates your development flow through automated GitHub Actions.
 
+> 查看中文版本: [README-CN.md](README-CN.md)
+
 ## Overview
 
 This template converts a GitHub Issue containing requirements into a fully automated development pipeline. Once you create an Issue with the requirement, AI agents will automatically execute:
