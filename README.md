@@ -56,6 +56,7 @@ Path: **Settings -> Secrets and variables -> Actions -> New repository secret**
 Required:
 - `ANTHROPIC_API_KEY` – Your Claude (Anthropic) key
 - `OPENAI_API_KEY` – Your OpenAI Codex key
+- `CODEX_MODEL` – OpenAI model used for generating review feedback (obtain internally if needed)
 - `PAT_TOKEN` – Personal Access Token with Issue & Pull Request read/write permissions ([Create](https://github.com/settings/personal-access-tokens/new))
 
 Optional:
@@ -66,7 +67,6 @@ Optional:
 Path: **Settings -> Secrets and variables -> Actions -> Variables**
 
 - `BOT_NAME` – Name of the review bot
-- `CODEX_MODEL` – OpenAI model used for generating review feedback (obtain internally if needed)
 
 ### Usage Flow
 

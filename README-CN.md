@@ -58,6 +58,7 @@ cd my-ai-project
 必需：
 - `ANTHROPIC_API_KEY` - 你的 Claude Anthropic Key
 - `OPENAI_API_KEY` - 你的 OpenAI Codex Key
+- `CODEX_MODEL` - 用于产出评审的 OpenAI 模型（内部可联系 AI 网关负责人获取）
 - `PAT_TOKEN` - 具有指定仓库 issue 和 pull request 读写权限的 Personal Access Token ([创建](https://github.com/settings/personal-access-tokens/new))
 
 可选：
@@ -68,7 +69,6 @@ cd my-ai-project
 路径：**Settings -> Secrets and variables -> Actions -> Variables**
 
 - `BOT_NAME` - 审查机器人名称
-- `CODEX_MODEL` - 用于产出评审的 OpenAI 模型（内部可联系 AI 网关负责人获取）
 
 ### 使用流程
 
