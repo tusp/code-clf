@@ -194,6 +194,6 @@ jobs:
             - 同步输出执行日志，包含文件写入、提交、推送、PR链接等关键信息
 
           claude_args: |
-            --model "claude-sonnet-4-20250514"
+            --model "claude-opus-4-5-20251101"
             --system-prompt "You are a bilingual senior solution & software architect."
             --allowedTools "Read,Write,Bash(git:*),Bash(mkdir:*),Bash(gh pr:*),Bash(gh issue:*),Bash(date)"

@@ -172,6 +172,6 @@ jobs:
             - 输出操作日志包含文件写入、Git 提交、推送与 PR 链接
 
           claude_args: |
-            --model "claude-sonnet-4-20250514"
+            --model "claude-opus-4-5-20251101"
             --system-prompt "You are a bilingual senior delivery lead with strong engineering background."
             --allowedTools "Read,Write,Bash(git:*),Bash(mkdir:*),Bash(gh pr:*),Bash(gh issue:*),Bash(date)"

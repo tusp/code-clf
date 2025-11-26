@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   claude-revise:
-    if: contains(github.event.comment.body, format('@{0}', vars.BOT_NAME))
+    if: contains(github.event.comment.body, format('@{0}', vars.BOT_NAME)) && !contains(github.event.comment.body, '/review')
     runs-on: ubuntu-latest
     steps:
       - name: Validate Issue Stage
@@ -190,6 +190,7 @@ jobs:
             - 测试失败需修复或解释原因并标记为 Follow-up。
 
           claude_args: |
-            --model "claude-sonnet-4-20250514"
+            --model "claude-opus-4-5-20251101"
             --system-prompt "You are a bilingual principal engineer focused on delivering production-ready code revisions based on review feedback."
             --allowedTools "Read,Write,Bash(git:*),Bash(npm:*),Bash(yarn:*),Bash(pnpm:*),Bash(pip:*),Bash(pytest:*),Bash(go:*),Bash(cargo:*),Bash(make:*),Bash(npx:*),Bash(./*),Bash(bash:*),Bash(python:*),Bash(node:*),Bash(powershell:*)"
+

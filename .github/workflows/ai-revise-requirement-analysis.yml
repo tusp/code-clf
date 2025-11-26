@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   claude-revise:
-    if: contains(github.event.comment.body, format('@{0}', vars.BOT_NAME))
+    if: contains(github.event.comment.body, format('@{0}', vars.BOT_NAME)) && !contains(github.event.comment.body, '/review')
     runs-on: ubuntu-latest
     steps:
       - name: Validate Issue Stage
@@ -217,6 +217,7 @@ jobs:
 
             请严格按照上述步骤执行，确保文档修订质量和提交的准确性。
           claude_args: |
-            --model "claude-sonnet-4-20250514"
+            --model "claude-opus-4-5-20251101"
             --system-prompt "You are a bilingual senior product & solution architect. You excel at incorporating review feedback to improve documentation quality."
             --allowedTools "Read,Write,Edit,Bash(git:*),Bash(gh:*)"
+

@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   claude-revise:
-    if: contains(github.event.comment.body, format('@{0}', vars.BOT_NAME))
+    if: contains(github.event.comment.body, format('@{0}', vars.BOT_NAME)) && !contains(github.event.comment.body, '/review')
     runs-on: ubuntu-latest
     steps:
       - name: Validate Issue Stage
@@ -187,6 +187,7 @@ jobs:
             9. 输出修订摘要（关注关键模块、非功能策略、风险/待确认更新）
 
           claude_args: |
-            --model "claude-sonnet-4-20250514"
+            --model "claude-opus-4-5-20251101"
             --system-prompt "You are a bilingual senior solution & software architect focused on actionable architecture guidance."
             --allowedTools "Read,Write,Edit,Bash(git:*),Bash(gh:*)"
+

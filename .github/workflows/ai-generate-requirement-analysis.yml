@@ -212,6 +212,6 @@ jobs:
             7. 创建 PR（base 为 Issue 主分支，输出 PR URL）
             8. 输出精简操作日志
           claude_args: |
-            --model "claude-sonnet-4-20250514"
+            --model "claude-opus-4-5-20251101"
             --system-prompt "You are a bilingual senior product & solution architect."
             --allowedTools "Read,Write,Bash(git:*),Bash(mkdir:*),Bash(gh pr:*),Bash(date)"

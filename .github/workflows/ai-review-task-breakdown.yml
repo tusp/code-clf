@@ -5,6 +5,8 @@ on:
     types: [opened]
     paths:
       - 'docs/task-breakdown/issue-*.md'
+  issue_comment:
+    types: [created]
 
 permissions:
   contents: read
@@ -12,25 +14,134 @@ permissions:
   pull-requests: write
 
 jobs:
-  codex-review:
-    if: github.event.pull_request.draft == false
+  ai-review:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
       final_message: ${{ steps.aggregate_feedback.outputs.final_message }}
+      pr_number: ${{ steps.pr_context.outputs.pr_number }}
     steps:
+      - name: Prepare PR context
+        id: pr_context
+        uses: actions/github-script@v7
+        env:
+          BOT_NAME: ${{ vars.BOT_NAME }}
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const botName = (process.env.BOT_NAME || '').trim();
+            const commandPrefix = botName ? `@${botName} /review` : '';
+            const eventName = context.eventName;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            let prNumber = null;
+            let shouldReview = true;
+            let skipReason = '';
+
+            if (eventName === 'pull_request') {
+              prNumber = context.payload.pull_request?.number || null;
+            } else if (eventName === 'issue_comment') {
+              const issue = context.payload.issue;
+              const commentBody = context.payload.comment?.body || '';
+              const normalizedBody = commentBody.trimStart();
+
+              if (!issue?.pull_request) {
+                shouldReview = false;
+                skipReason = 'Comment is not on a pull request';
+              } else if (!commandPrefix) {
+                shouldReview = false;
+                skipReason = 'BOT_NAME is not configured';
+              } else if (!normalizedBody.startsWith(commandPrefix)) {
+                shouldReview = false;
+                skipReason = 'Comment does not start with the review command';
+              } else {
+                prNumber = issue.number;
+              }
+            } else {
+              shouldReview = false;
+              skipReason = `Unsupported event: ${eventName}`;
+            }
+
+            if (!prNumber) {
+              shouldReview = false;
+              if (!skipReason) {
+                skipReason = 'Unable to determine pull request number';
+              }
+            }
+
+            if (!shouldReview) {
+              core.info(`Skipping review: ${skipReason}`);
+              core.setOutput('should_review', 'false');
+              core.setOutput('skip_reason', skipReason);
+              core.setOutput('pr_number', prNumber ? String(prNumber) : '');
+              core.setOutput('base_ref', '');
+              core.setOutput('head_ref', '');
+              core.setOutput('base_sha', '');
+              core.setOutput('head_sha', '');
+              core.setOutput('pr_title', '');
+              core.setOutput('pr_body', '');
+              return;
+            }
+
+            const { data: pr } = await github.rest.pulls.get({
+              owner,
+              repo,
+              pull_number: prNumber,
+            });
+
+            if (pr.draft) {
+              core.info(`PR #${pr.number} is draft, skipping review.`);
+              core.setOutput('should_review', 'false');
+              core.setOutput('skip_reason', 'Pull request is a draft');
+              core.setOutput('pr_number', String(pr.number));
+              core.setOutput('base_ref', pr.base?.ref || '');
+              core.setOutput('head_ref', pr.head?.ref || '');
+              core.setOutput('base_sha', pr.base?.sha || '');
+              core.setOutput('head_sha', pr.head?.sha || '');
+              core.setOutput('pr_title', pr.title || '');
+              core.setOutput('pr_body', pr.body || '');
+              return;
+            }
+
+            core.setOutput('should_review', 'true');
+            core.setOutput('skip_reason', '');
+            core.setOutput('pr_number', String(pr.number));
+            core.setOutput('base_ref', pr.base?.ref || '');
+            core.setOutput('head_ref', pr.head?.ref || '');
+            core.setOutput('base_sha', pr.base?.sha || '');
+            core.setOutput('head_sha', pr.head?.sha || '');
+            core.setOutput('pr_title', pr.title || '');
+            core.setOutput('pr_body', pr.body || '');
+
       - name: Validate Issue Stage
+        if: steps.pr_context.outputs.should_review == 'true'
         id: validate_stage
         uses: actions/github-script@v7
         env:
           EXPECTED_LABEL: ai-task-breakdown
+          PR_NUMBER: ${{ steps.pr_context.outputs.pr_number }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const pr = context.payload.pull_request;
             const owner = context.repo.owner;
             const repo = context.repo.repo;
             const expectedLabel = process.env.EXPECTED_LABEL;
+            const prNumber = parseInt(process.env.PR_NUMBER || '', 10);
+
+            if (!prNumber) {
+              core.warning('无法确定 PR 编号，任务拆分评审将跳过。');
+              core.setOutput('issue_number', '');
+              core.setOutput('should_run', 'false');
+              core.setOutput('reason', '缺少 PR 编号');
+              return;
+            }
+
+            const { data: pr } = await github.rest.pulls.get({
+              owner,
+              repo,
+              pull_number: prNumber,
+            });
 
             const patterns = [
               /feature\/issue[-/](\d+)/i,
@@ -104,14 +215,14 @@ jobs:
         if: steps.validate_stage.outputs.should_run == 'true'
         uses: actions/checkout@v5
         with:
-          ref: refs/pull/${{ github.event.pull_request.number }}/merge
+          ref: refs/pull/${{ steps.pr_context.outputs.pr_number }}/merge
 
       - name: Pre-fetch base and head refs for the PR
         if: steps.validate_stage.outputs.should_run == 'true'
         run: |
           git fetch --no-tags origin \
-            ${{ github.event.pull_request.base.ref }} \
-            +refs/pull/${{ github.event.pull_request.number }}/head
+            ${{ steps.pr_context.outputs.base_ref }} \
+            +refs/pull/${{ steps.pr_context.outputs.pr_number }}/head
 
       - name: Run Codex Review
         id: run_codex
@@ -124,9 +235,9 @@ jobs:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           model: ${{ secrets.CODEX_MODEL }}
           prompt: |
-            This is PR #${{ github.event.pull_request.number }} for ${{ github.repository }}.
-            Base SHA: ${{ github.event.pull_request.base.sha }}
-            Head SHA: ${{ github.event.pull_request.head.sha }}
+            This is PR #${{ steps.pr_context.outputs.pr_number }} for ${{ github.repository }}.
+            Base SHA: ${{ steps.pr_context.outputs.base_sha }}
+            Head SHA: ${{ steps.pr_context.outputs.head_sha }}
 
             Review ONLY the changes introduced by the PR that modify task breakdown documents.
             Evaluate task granularity, dependency mapping, milestone planning, test coverage strategy, and alignment with requirements, architecture, and high-level design artifacts.
@@ -136,8 +247,8 @@ jobs:
 
             Pull request title and body:
             ----
-            ${{ github.event.pull_request.title }}
-            ${{ github.event.pull_request.body }}
+            ${{ steps.pr_context.outputs.pr_title }}
+            ${{ steps.pr_context.outputs.pr_body }}
           codex-args: |
             -c "model_providers.ai-proxy={ name = 'ai-proxy', base_url = '${{ secrets.AI_PROXY_GATEWAY_URL }}/openai/v1', env_key = 'AI_PROXY_API_KEY', wire_api='responses' }"
             -c model_provider="ai-proxy"
@@ -152,9 +263,9 @@ jobs:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
           gemini_model: ${{ vars.GEMINI_MODEL }}
           prompt: |
-            This is PR #${{ github.event.pull_request.number }} for ${{ github.repository }}.
-            Base SHA: ${{ github.event.pull_request.base.sha }}
-            Head SHA: ${{ github.event.pull_request.head.sha }}
+            This is PR #${{ steps.pr_context.outputs.pr_number }} for ${{ github.repository }}.
+            Base SHA: ${{ steps.pr_context.outputs.base_sha }}
+            Head SHA: ${{ steps.pr_context.outputs.head_sha }}
 
             Review ONLY the new task breakdown content in this PR.
             Check that tasks are atomic, ordered, owner-ready, have clear acceptance signals, and reflect dependencies plus validation work.
@@ -163,8 +274,8 @@ jobs:
 
             Pull request title and body:
             ----
-            ${{ github.event.pull_request.title }}
-            ${{ github.event.pull_request.body }}
+            ${{ steps.pr_context.outputs.pr_title }}
+            ${{ steps.pr_context.outputs.pr_body }}
 
       - name: Aggregate AI feedback
         id: aggregate_feedback
@@ -221,8 +332,8 @@ jobs:
 
   post_feedback:
     runs-on: ubuntu-latest
-    needs: codex-review
-    if: needs.codex-review.outputs.final_message != ''
+    needs: ai-review
+    if: needs.ai-review.outputs.final_message != ''
     permissions:
       issues: write
       pull-requests: write
@@ -230,7 +341,8 @@ jobs:
       - name: Report AI feedback
         uses: actions/github-script@v7
         env:
-          AI_FINAL_MESSAGE: ${{ needs.codex-review.outputs.final_message }}
+          AI_FINAL_MESSAGE: ${{ needs.ai-review.outputs.final_message }}
+          PR_NUMBER: ${{ needs.ai-review.outputs.pr_number }}
         with:
           github-token: ${{ secrets.PAT_TOKEN }}
           script: |
@@ -239,9 +351,15 @@ jobs:
               return;
             }
 
+            const prNumber = parseInt(process.env.PR_NUMBER || '', 10);
+            if (!prNumber) {
+              core.warning('无法确定 PR 编号，AI 评审结果不会被发表。');
+              return;
+            }
+
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: context.payload.pull_request.number,
+              issue_number: prNumber,
               body: finalMessage,
             });
