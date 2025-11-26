@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
-      final_message: ${{ steps.run_codex.outputs.final-message }}
+      final_message: ${{ steps.aggregate_feedback.outputs.final_message }}
     steps:
       - name: Validate Issue Stage
         id: validate_stage
@@ -142,6 +142,83 @@ jobs:
             -c "model_providers.ai-proxy={ name = 'ai-proxy', base_url = '${{ secrets.AI_PROXY_GATEWAY_URL }}/openai/v1', env_key = 'AI_PROXY_API_KEY', wire_api='responses' }"
             -c model_provider="ai-proxy"
 
+      - name: Run Gemini Review
+        id: run_gemini
+        if: steps.validate_stage.outputs.should_run == 'true'
+        uses: google-github-actions/run-gemini-cli@v0.1.14
+        env:
+          GOOGLE_GEMINI_BASE_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
+        with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          gemini_model: ${{ vars.GEMINI_MODEL }}
+          prompt: |
+            This is PR #${{ github.event.pull_request.number }} for ${{ github.repository }}.
+            Base SHA: ${{ github.event.pull_request.base.sha }}
+            Head SHA: ${{ github.event.pull_request.head.sha }}
+
+            Please perform a requirement analysis review focused on the newly introduced changes only.
+            Validate requirement completeness, consistency with the linked issue, measurable acceptance criteria, and risk/edge-case coverage.
+            Highlight blocking problems, missing details, or ambiguous requirements with specific references (sections, line numbers) when possible.
+            Start your response with "@${{ vars.BOT_NAME }} " and reply in concise Chinese sentences.
+
+            Pull request title and body:
+            ----
+            ${{ github.event.pull_request.title }}
+            ${{ github.event.pull_request.body }}
+
+      - name: Aggregate AI feedback
+        id: aggregate_feedback
+        if: always()
+        env:
+          SHOULD_RUN: ${{ steps.validate_stage.outputs.should_run }}
+          BOT_HANDLE: '@${{ vars.BOT_NAME }}'
+          CODEX_FEEDBACK: ${{ steps.run_codex.outputs.final-message }}
+          GEMINI_SUMMARY: ${{ steps.run_gemini.outputs.summary }}
+        run: |
+          python3 <<'PY'
+          import os
+          from pathlib import Path
+          from uuid import uuid4
+
+          should_run = os.environ.get('SHOULD_RUN') == 'true'
+          output_path = Path(os.environ['GITHUB_OUTPUT'])
+          bot = os.environ.get('BOT_HANDLE', '').strip()
+          codex = os.environ.get('CODEX_FEEDBACK', '').strip()
+          gemini = os.environ.get('GEMINI_SUMMARY', '').strip()
+
+          print('[aggregate_feedback] should_run:', should_run)
+          print('[aggregate_feedback] CODEX_FEEDBACK:', codex or '<empty>')
+          print('[aggregate_feedback] GEMINI_SUMMARY:', gemini or '<empty>')
+
+          def strip_handle(text: str) -> str:
+              prefix = f"{bot} " if bot else ''
+              if prefix and text.startswith(prefix):
+                  return text[len(prefix):].lstrip()
+              if bot and text.startswith(bot):
+                  return text[len(bot):].lstrip()
+              return text.strip()
+
+          sections = []
+          if should_run and codex:
+              sections.append(("Codex Review", strip_handle(codex)))
+          if should_run and gemini:
+              sections.append(("Gemini CLI", strip_handle(gemini)))
+
+          with output_path.open('a', encoding='utf-8') as fh:
+              if not sections:
+                  fh.write('final_message=\n')
+              else:
+                  body = "\n\n---\n\n".join(f"**[{label}]**\n{content}" for label, content in sections)
+                  if bot:
+                      body = f"{bot} " + body
+                  delimiter = 'AI_FEEDBACK_EOF'
+                  while delimiter in body:
+                      delimiter = f"AI_FEEDBACK_EOF_{uuid4().hex}"
+                  fh.write(f"final_message<<{delimiter}\n")
+                  fh.write(body + "\n")
+                  fh.write(f"{delimiter}\n")
+          PY
+
   post_feedback:
     runs-on: ubuntu-latest
     needs: codex-review
@@ -150,14 +227,14 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - name: Report Codex feedback
+      - name: Report AI feedback
         uses: actions/github-script@v7
         env:
-          CODEX_FINAL_MESSAGE: ${{ needs.codex-review.outputs.final_message }}
+          AI_FINAL_MESSAGE: ${{ needs.codex-review.outputs.final_message }}
         with:
           github-token: ${{ secrets.PAT_TOKEN }}
           script: |
-            const finalMessage = (process.env.CODEX_FINAL_MESSAGE || '').trim();
+            const finalMessage = (process.env.AI_FINAL_MESSAGE || '').trim();
             if (finalMessage.length === 0) {
               return;
             }
