@@ -22,7 +22,7 @@
 - **AI 驱动开发流水线** - 从需求到代码的端到端自动化
 - **多阶段工作流** - 每个阶段有专属 AI 代理
 - **自动分支管理** - 自动创建与管理功能分支
-- **代码审查集成** - 基于 OpenAI Codex 的 AI 代码审查
+- **代码审查集成** - 基于 OpenAI Codex + Google Gemini CLI 的双引擎聚合审查
 - **修订支持** - 每个开发阶段均支持自动修订工作流
 - **可定制模板** - 灵活的 Issue 模板与工作流配置
 
@@ -34,9 +34,10 @@
 
 1. 具备可创建仓库的 Github 账号
 2. AI 服务的 API Key：
-   - **Anthropic API Key** - 用于 Claude AI 代理 (内部可联系 AI 网关负责人获取)
+   - **Anthropic API Key** - 用于 Claude Code 智能体 (内部可联系 AI 网关负责人获取)
    - **OpenAI API Key** - 用于 Codex 代码审查 (内部可联系 AI 网关负责人获取)
-3. （可选）使用自定义代理时的 AI Proxy Gateway URL
+   - **Google Gemini API Key** - 用于 Gemini CLI 代码审查 (内部可联系 AI 网关负责人获取)
+3. **AI Proxy Gateway URL** - 统一代理 Claude、Codex 与 Gemini 流量（内部可联系 AI 网关负责人获取）
 
 ### 安装步骤
 
@@ -56,19 +57,20 @@ cd my-ai-project
 路径：**Settings -> Secrets and variables -> Actions -> New repository secret**
 
 必需：
-- `ANTHROPIC_API_KEY` - 你的 Claude Anthropic Key
-- `OPENAI_API_KEY` - 你的 OpenAI Codex Key
-- `CODEX_MODEL` - 用于产出评审的 OpenAI 模型（内部可联系 AI 网关负责人获取）
-- `PAT_TOKEN` - 具有指定仓库 issue 和 pull request 读写权限的 Personal Access Token ([创建](https://github.com/settings/personal-access-tokens/new))
 
-可选：
-- `AI_PROXY_GATEWAY_URL` - 自定义 AI 代理网关 URL（如使用代理）
+- `ANTHROPIC_API_KEY` - 你的 Anthropic Key（内部可联系 AI 网关负责人获取）
+- `OPENAI_API_KEY` - 你的 OpenAI Key（内部可联系 AI 网关负责人获取）
+- `GEMINI_API_KEY` - 你的 Gemini Key（内部可联系 AI 网关负责人获取）
+- `CODEX_MODEL` - 用于产出评审的 OpenAI 模型（内部可联系 AI 网关负责人获取）
+- `AI_PROXY_GATEWAY_URL` - 提供给 Claude Code、Codex 与 Gemini CLI 使用的代理网关地址
+- `PAT_TOKEN` - 具有指定仓库 issue 和 pull request 读写权限的 Personal Access Token ([创建](https://github.com/settings/personal-access-tokens/new))
 
 #### 3. 配置变量
 
 路径：**Settings -> Secrets and variables -> Actions -> Variables**
 
-- `BOT_NAME` - 审查机器人名称
+- `BOT_NAME` - 用于评审及修订的机器人名称
+- `GEMINI_MODEL` - Gemini 审查模型 ID（例如 `gemini-3-pro-preview`）
 
 ### 使用流程
 
@@ -95,6 +97,7 @@ gh issue edit <issue-number> --add-label "ai-analysis"
 #### 3. 自动化过程
 
 添加标签后，AI 代理将自动：
+
 - 创建特性分支：`feature/issue-<number>`
 - 生成需求分析文档
 - 创建包含需求分析文档的 PR
@@ -104,16 +107,23 @@ gh issue edit <issue-number> --add-label "ai-analysis"
 #### 4. 迭代与人工协作
 
 当某阶段的“生成”工作流完成后，会产生一个指向 `feature/issue-<number>` 的自动生成 PR（包含对应文档路径，如 `docs/architecture/issue-<number>.md`）。你可以：
-- 进行人工代码 / 文档评审
-- 使用特定格式评论触发 AI 修订：
 
+- 以下形式的 PR 评论可以触发 AI 评审（PR 创建时会自动触发一次）：
+
+```plaintext
+@[BOT_NAME] /review
 ```
-@[BOT_NAME] 评审意见
+
+- 以下形式的 PR 评论可以触发 AI 修订（PR 创建时会自动触发一次）：
+
+```plaintext
+@[BOT_NAME] 单元测试缺少失败场景，请补充并修复。
 ```
 
 #### 5. 阶段推进与标签流转
 
 后续阶段（架构设计 -> 概要设计 -> 任务分解 -> 代码实现）通常由标签自动流转触发：
+
 1. 上一阶段 PR 合并
 2. `script-auto-update-issue-label.yml` 更新 Issue 标签（如 `ai-analysis` -> `ai-arch-design`）
 3. 新阶段对应 *生成工作流* 自动运行
@@ -123,30 +133,35 @@ gh issue edit <issue-number> --add-label "ai-analysis"
 模板包含 5 个主要阶段，每个阶段支持生成、审查与修订功能：
 
 ### 阶段 1：需求分析 (`ai-analysis`)
+
 - **生成**：创建结构化需求分析文档
 - **审查**：AI 检查完整性
 - **修订**：根据反馈更新文档
 - **输出**：`docs/requirements/issue-<number>.md`
 
 ### 阶段 2：架构设计 (`ai-arch-design`)
+
 - **生成**：生成架构设计文档
 - **审查**：验证架构决策
 - **修订**：优化架构方案
 - **输出**：`docs/architecture/issue-<number>.md`
 
 ### 阶段 3：概要设计 (`ai-high-level-design`)
+
 - **生成**：创建详细设计规范
 - **审查**：检查完整性与可行性
 - **修订**：根据反馈改进设计
 - **输出**：`docs/high-level-design/issue-<number>.md`
 
 ### 阶段 4：任务分解 (`ai-task-breakdown`)
+
 - **生成**：拆分为原子任务
 - **审查**：验证粒度与依赖
 - **修订**：调整任务结构
 - **输出**：`docs/task-breakdown/issue-<number>.md`
 
 ### 阶段 5：代码实现 (`ai-coding`)
+
 - **生成**：实现实际代码改动
 - **审查**：执行代码审查
 - **修订**：修复问题并提升质量
@@ -187,7 +202,7 @@ gh issue edit <issue-number> --add-label "ai-analysis"
 
 采用结构化分支模式：
 
-```
+```plaintext
 main (生产)
   └─ feature/issue-<number> (Issue 功能分支)
        ├─ auto/requirement-analysis-issue-<number>
@@ -207,7 +222,7 @@ main (生产)
 
 生成的文档位于 `docs/` 目录：
 
-```
+```plaintext
 docs/
   requirements/       # 需求分析文档
   architecture/       # 架构设计文档
@@ -221,6 +236,7 @@ docs/
 ## 支持
 
 如需帮助：
+
 - 在本仓库中创建 Issue
 - 查看现有工作流文档
 - 查阅 GitHub Actions 日志以调试
