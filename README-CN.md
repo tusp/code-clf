@@ -58,9 +58,9 @@ cd my-ai-project
 
 必需：
 
-- `ANTHROPIC_API_KEY` - 你的 Anthropic Key（内部可联系 AI 网关负责人获取）
-- `OPENAI_API_KEY` - 你的 OpenAI Key（内部可联系 AI 网关负责人获取）
-- `GEMINI_API_KEY` - 你的 Gemini Key（内部可联系 AI 网关负责人获取）
+- `ANTHROPIC_API_KEY` - 你的 Anthropic Key
+- `OPENAI_API_KEY` - 你的 OpenAI Key
+- `GEMINI_API_KEY` - 你的 Vertext AI Key
 - `CODEX_MODEL` - 用于产出评审的 OpenAI 模型（内部可联系 AI 网关负责人获取）
 - `AI_PROXY_GATEWAY_URL` - 提供给 Claude Code、Codex 与 Gemini CLI 使用的代理网关地址
 - `PAT_TOKEN` - 具有指定仓库 issue 和 pull request 读写权限的 Personal Access Token ([创建](https://github.com/settings/personal-access-tokens/new))

@@ -56,10 +56,10 @@ Path: **Settings -> Secrets and variables -> Actions -> New repository secret**
 
 Required:
 
-- `ANTHROPIC_API_KEY` – Your Claude (Anthropic) key
-- `OPENAI_API_KEY` – Your OpenAI Codex key
+- `ANTHROPIC_API_KEY` – Your Anthropic Key
+- `OPENAI_API_KEY` – Your OpenAI Key
+- `GEMINI_API_KEY` – Your Vertex AI Key
 - `CODEX_MODEL` – OpenAI model used for generating review feedback (obtain internally if needed)
-- `GEMINI_API_KEY` – API key for the Google Gemini CLI reviewer
 - `AI_PROXY_GATEWAY_URL` – Base URL for the AI proxy gateway used by Claude Code, Codex, and Gemini CLI
 - `PAT_TOKEN` – Personal Access Token with Issue & Pull Request read/write permissions ([Create](https://github.com/settings/personal-access-tokens/new))
 
