@@ -13,7 +13,8 @@ permissions:
 
 jobs:
   ai-review:
-    runs-on: ubuntu-latest
+    runs-on:
+      group: ai-coding-group
     timeout-minutes: 30
     outputs:
       final_message: ${{ steps.aggregate_feedback.outputs.final_message }}
@@ -335,7 +336,8 @@ jobs:
           PY
 
   post_feedback:
-    runs-on: ubuntu-latest
+    runs-on:
+      group: ai-coding-group
     needs: ai-review
     if: needs.ai-review.outputs.final_message != ''
     permissions:

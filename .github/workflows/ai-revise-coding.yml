@@ -14,7 +14,8 @@ permissions:
 jobs:
   claude-revise:
     if: contains(github.event.comment.body, format('@{0}', vars.BOT_NAME)) && !contains(github.event.comment.body, '/review')
-    runs-on: ubuntu-latest
+    runs-on:
+      group: ai-coding-group
     steps:
       - name: Validate Issue Stage
         id: validate_stage
