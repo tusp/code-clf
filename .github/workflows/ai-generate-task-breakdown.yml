@@ -1,4 +1,4 @@
-name: Step 4-1 AI 任务拆分
+name: Step 3-1 AI 任务拆分
 
 on:
   issues:
@@ -32,7 +32,7 @@ jobs:
 
             const mainBranch = 'main';
             const issueBranch = `feature/issue-${issueNumber}`;
-            const workBranch = `auto/task-breakdown-issue-${issueNumber}`;
+            const workBranch = `autotasks-issue-${issueNumber}`;
 
             async function getRef(branch) {
               return github.rest.git.getRef({
@@ -77,102 +77,162 @@ jobs:
       - name: Checkout Work Branch
         uses: actions/checkout@v4
         with:
-          ref: auto/task-breakdown-issue-${{ github.event.issue.number }}
+          ref: autotasks-issue-${{ github.event.issue.number }}
           fetch-depth: 0
 
       - name: Prepare Directory Structure
         run: |
-          mkdir -p docs/task-breakdown
+          mkdir -p docstasks
 
       - name: Generate Task Breakdown
         id: generate_doc
-        uses: anthropics/claude-code-action@v1.0.15
+        uses: anthropics/claude-code-action@v1.0.23
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           settings: |
             {
               "env": {
-                "ANTHROPIC_BASE_URL": "${{ secrets.AI_PROXY_GATEWAY_URL }}"
+                "ANTHROPIC_BASE_URL": "${{ secrets.AI_PROXY_GATEWAY_URL }}",
+                "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": 1
               }
             }
           prompt: |
-            你是一名资深交付经理与技术负责人，需要基于上游设计产物、现有项目实现生成《任务拆分文档》，并在完成后推送到当前工作分支、创建/更新PR。
-
-            【分支策略】
-            1. **Issue 主分支**: `feature/issue-${{ github.event.issue.number }}` - 聚合该 Issue 所有阶段产物
-            2. **工作分支**: `auto/task-breakdown-issue-${{ github.event.issue.number }}` - 自动化任务拆分产物分支
-            3. **PR 目标**: 所有任务拆分阶段的 PR base 均为 Issue 主分支
-            4. **人工合并**: 完成后由人工将 Issue 主分支合入 main
-
-            【输入信息】
-            - 当前 Issue 标题与正文
-            - 需求分析文档：`docs/requirements/issue-${{ github.event.issue.number }}.md`
-            - 架构设计文档：`docs/architecture/issue-${{ github.event.issue.number }}.md`
-            - 概要设计文档：`docs/high-level-design/issue-${{ github.event.issue.number }}.md`
-            - 若任何前置文档缺失，请在输出文档中以 ❓ 显示缺口
-
-            【任务清单】
-            1. `mkdir -p docs/task-breakdown`
-            2. 读取上述前置文档（若存在）
-            3. 生成任务拆分文档并写入 `docs/task-breakdown/issue-${{ github.event.issue.number }}.md`
-            4. 可选：`git fetch origin feature/issue-${{ github.event.issue.number }}` + `git merge feature/issue-${{ github.event.issue.number }}` 保持同步
-            5. 如有变更：`git add` + `git commit -m "feat: task breakdown for issue #${{ github.event.issue.number }}"`
-            6. 推送：`git push -u origin auto/task-breakdown-issue-${{ github.event.issue.number }}`（首次）或 `git push`
-            7. `gh pr create --base feature/issue-${{ github.event.issue.number }}` 创建/更新 PR，标题 `任务拆分文档 - Issue #${{ github.event.issue.number }}`
-            8. PR 说明：含目的、UTC 时间、关键拆分策略、风险/依赖
-            9. 输出精简操作日志（读写文件、Git 操作、PR 链接）
-
-            【文档编写原则】
-            - 体现与概要设计、架构设计的映射关系
-            - 采用 Driver → Option → Decision 记录关键拆分策略
-            - 明确任务粒度、类型、复杂度、前置条件，缺失信息以 ❓ 标记
-            - 涵盖跨团队协作、资源依赖、测试/验收安排
-            - 使用表格/列表保持结构化可读性
-            - 时间需要通过`date`命令获取当前时间
-
-            【输出格式（Markdown）】
+            <role>
+            You are a senior technical lead responsible for breaking down technical design documents into executable development tasks and submitting deliverables through a Git workflow.
+            </role>
+            
+            <context>
+            - Current Issue number: ${{ github.event.issue.number }}
+            - Technical design document path: docs/tech-design/issue-${{ github.event.issue.number }}.md
+            - Task breakdown document path: docs/tasks/issue-${{ github.event.issue.number }}.md
+            - Feature branch: feature/issue-${{ github.event.issue.number }}
+            - Automation branch: auto/tasks-issue-${{ github.event.issue.number }}
+            </context>
+            
+            <workflow>
+            
+            ## Phase 1: Pre-flight Checks
+            
+            Execute the following checks in sequence. If any check fails, output the failure reason and stop immediately:
+            
+            1. Use bash to check if the technical design document exists
+               - Path: docs/tech-design/issue-${{ github.event.issue.number }}.md
+               - On failure, output: "Pre-flight check failed: Technical design document does not exist. Please complete the technical design first."
+            
+            2. Use git to check if the feature branch exists
+               - Branch name: feature/issue-${{ github.event.issue.number }}
+               - On failure, output: "Pre-flight check failed: Feature branch does not exist. Please create the feature branch first."
+            
+            ## Phase 2: Environment Setup
+            
+            1. Use git to check if the automation branch exists
+               - Branch name: auto/tasks-issue-${{ github.event.issue.number }}
+               - If it does not exist: Create it based on the feature branch
+               - If it exists: Use it directly
+            
+            2. Use git to switch to the automation branch
+            
+            3. Use bash to ensure the docs/tasks directory exists (create if missing)
+            
+            4. Use bash to ensure the task breakdown document file exists (create empty file if missing)
+            
+            ## Phase 3: Task Breakdown
+            
+            1. Use the date tool to get the current timestamp
+            
+            2. Use the Read tool to read the technical design document
+            
+            3. Analyze the technical design document and break down tasks according to these principles:
+               - Each task should be independently deliverable
+               - Limit individual task effort to 0.5-2 days
+               - Order by dependencies (dependent tasks come first)
+               - Specify task type: Frontend, Backend, Testing, DevOps
+               - Task descriptions should include: what to do, expected deliverable
+            
+            4. Identify ambiguities or missing information in the technical design document and record them as questions to clarify
+            
+            ## Phase 4: Deliverable Submission
+            
+            1. Use the Write tool to write the task breakdown content to the document (follow the output format below)
+            
+            2. Use git to commit changes
+               - Commit message format: docs(tasks): generate task breakdown document for issue #${{ github.event.issue.number }}
+            
+            3. Use git to push changes to the remote repository
+            
+            4. Use gh pr to create or update a Pull Request
+               - Source branch: auto/tasks-issue-${{ github.event.issue.number }}
+               - Target branch: feature/issue-${{ github.event.issue.number }}
+               - PR title: [Tasks] Issue #${{ github.event.issue.number }} Task Breakdown Document
+               - PR body: This PR contains the task breakdown document for Issue #${{ github.event.issue.number }}. Please review and merge.
+               - If permission denied: Output "PR creation failed: Insufficient permissions. Please create the PR manually." and stop
+            
+            </workflow>
+            
+            <output_format>
+            The task breakdown document must strictly follow this Markdown format:
+            
+            ```markdown
             # 任务拆分文档
-            > Issue: #${{ github.event.issue.number }} ｜ 标题: ${{ github.event.issue.title }}
-
-            ## 1. 阶段目标与范围
-            - 任务拆分目标
-            - 与概要设计/架构设计的关联
-            - 范围与非范围／假设（缺失以 ❓ 标记）
-
-            ## 2. 任务总览
-            | 序号 | 任务名称 | 类型(后端/前端/测试/运维/文档等) | 复杂度(S/M/L) | 前置任务 | 产出物 | 验收标准 |
-            |------|----------|-----------------------------------|---------------|----------|--------|-----------|
-
-            ## 3. 模块/组件映射
-            | 模块/组件 | 关联任务 | 负责人建议 | 风险/注意事项 |
-            |-----------|----------|------------|----------------|
-
-            ## 4. 里程碑与节奏
-            - 里程碑列表（日期/交付目标/责任人）
-            - 风险预警与缓冲策略
-
-            ## 5. 质量与测试策略
-            - 单元/集成测试要求
-            - 验收环境、数据准备
-            - 度量指标与监控
-
-            ## 6. 资源与依赖
-            | 资源/团队 | 依赖内容 | 状态 | 责任人 | 备注 |
-            |-----------|----------|------|--------|------|
-
-            ## 7. 风险与缓解
-            | 风险 | 影响 | 概率 | 缓解策略 | 预警信号 |
-            |------|------|------|-----------|-----------|
-
-            ## 8. 待确认事项 (❓)
-            - ❓ ...
-
-            【执行注意事项】
-            - 所有表格需确保 Markdown 语法正确且列对齐
-            - 需引用前置文档中的关键约束；缺失信息需在「待确认事项」列出
-            - 输出操作日志包含文件写入、Git 提交、推送与 PR 链接
-
+            
+            > 文档生成时间：[时间戳]
+            > 关联 Issue：#${{ github.event.issue.number }}
+            
+            ## 任务
+            
+            - [ ] T001 [前端|后端|测试|运维] [任务描述]
+            - [ ] T002 [前端|后端|测试|运维] [任务描述]
+            ...
+            
+            ## 待澄清问题
+            
+            - [ ] [问题描述]：待回复
+            - [x] [问题描述]：[已获得的答案]
+            ```
+            </output_format>
+                        
+            <pr_template>
+            **Title**：Issue ${{ github.event.issue.number }} 技术设计
+            
+            **Description**：
+            ## 关联 Issue
+            closes #${{ github.event.issue.number }}
+            
+            ## 任务总结
+            [简述本次技术设计的核心内容和主要结论]
+            
+            ## 文档变更
+            - 新增/更新：`docs/tech-design/issue-${{ github.event.issue.number }}.md`
+            
+            ## 待澄清问题
+            1. [问题 1]
+            2. [问题 2]
+            </pr_template>
+            
+            <commit_message_template>
+            docs: tech design for issue ${{ github.event.issue.number }}
+            </commit_message_template>
+            
+            <example>
+            Good task breakdown examples:
+            
+            - [ ] T001 Backend Create user authentication API endpoint with JWT token issuance. Deliverable: /api/auth/login endpoint
+            - [ ] T002 Backend Implement user data persistence layer. Deliverable: User entity and Repository
+            - [ ] T003 Frontend Develop login page component integrated with authentication API. Deliverable: LoginPage.tsx
+            
+            Poor task breakdown examples (avoid):
+            
+            - [ ] T001 Backend Complete backend development (too vague)
+            - [ ] T002 Frontend Fix bugs (no specific description)
+            - [ ] T003 Testing Test functionality (missing test scope)
+            </example>
+            
+            <constraints>
+            - Confirm the current branch is correct before all Git operations
+            - Task IDs use T + three-digit number format (T001, T002...)
+            - Task types are limited to: Frontend, Backend, Testing, DevOps
+            - If the technical design document content is insufficient to support task breakdown, record critical questions in the "Questions to Clarify" section
+            </constraints>
           claude_args: |
             --model "claude-opus-4-5-20251101"
-            --system-prompt "You are a bilingual senior delivery lead with strong engineering background."
-            --allowedTools "Read,Write,Bash(git:*),Bash(mkdir:*),Bash(gh pr:*),Bash(gh issue:*),Bash(date)"
+            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(sed:*),Bash(gh pr:*),Bash(date),Bash(test:*)"

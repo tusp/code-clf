@@ -1,4 +1,4 @@
-name: Step 5-2 AI 编码评审
+name: Step 4-2 AI 编码评审
 
 on:
   pull_request:
@@ -226,7 +226,7 @@ jobs:
       - name: Run Codex Review
         id: run_codex
         if: steps.validate_stage.outputs.should_run == 'true'
-        uses: openai/codex-action@v1
+        uses: openai/codex-action@v1.4
         env:
           AI_PROXY_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         with:
@@ -261,7 +261,7 @@ jobs:
       - name: Run Gemini Review
         id: run_gemini
         if: steps.validate_stage.outputs.should_run == 'true'
-        uses: google-github-actions/run-gemini-cli@v0.1.14
+        uses: google-github-actions/run-gemini-cli@v0.1.16
         env:
           GOOGLE_GEMINI_BASE_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
         with:

@@ -150,75 +150,98 @@ jobs:
       - name: Revise Requirement Document with Claude
         id: revise_doc
         if: steps.validate_stage.outputs.should_run == 'true'
-        uses: anthropics/claude-code-action@v1.0.15
+        uses: anthropics/claude-code-action@v1.0.23
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           settings: |
             {
               "env": {
-                "ANTHROPIC_BASE_URL": "${{ secrets.AI_PROXY_GATEWAY_URL }}"
+                "ANTHROPIC_BASE_URL": "${{ secrets.AI_PROXY_GATEWAY_URL }}",
+                "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": 1
               }
             }
           # track_progress: true
           prompt: |
-            你是一个资深产品/架构双角色，现在需要根据最新的用户评审意见修订《需求分析文档》。
-
-            【用户评审意见】
+            <role>
+            You are a senior product manager and technical architect responsible for revising requirements analysis documents based on user review feedback. You possess rigorous document revision skills and can accurately interpret review comments to make appropriate document adjustments.
+            </role>
+            
+            <task>
+            Revise the Requirements Analysis Document based on the original requirement content, existing project implementation, and the latest user review feedback.
+            </task>
+            
+            <context>
+            **User Review Feedback**
             ${{ github.event.comment.body }}
-
-            【任务要求】
-            1. 仔细阅读用户评审意见
-            2. 读取当前的需求分析文档
-            3. 根据评审意见中的反馈进行修订，包括：
-               - 补充缺失的信息
-               - 修正错误或不准确的描述
-               - 优化表达和结构
-               - 解决评审意见中提出的问题
-            4. 保持文档的结构和格式一致性
-            5. 使用Write工具保存修订后的文档
-            6. 提交变更：提交信息格式 `fix: revise requirement analysis based on Codex review`
-            7. 推送变更到当前分支
-
-            【修订原则】
-            - 充分考虑评审意见中的问题与建议，但保持文档的完整性和一致性
-            - 对于不确定的修改，添加❓标记说明需要进一步确认
-            - 保持文档结构（14个章节）不变
-            - 如果评审意见提出新的问题，在"待补充问题"章节中添加
-            - 如果评审意见建议增加新的风险，在"风险与缓解"章节中补充
-            - 所有修改都应该有理有据，基于用户评审意见或原始需求
-
-            【当前环境信息】
-            - PR编号：${{ github.event.issue.number }}
-            - PR标题：${{ steps.pr_details.outputs.pr_title }}
-            - 当前分支：${{ steps.pr_details.outputs.branch }}
-            - Base 分支：${{ steps.pr_details.outputs.base_branch }}
-            - 文档路径：docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md
-
-            【原始Issue信息（如有）】
-            标题：${{ steps.get_issue.outputs.issue_title }}
-            内容：
-            ---
-            ${{ steps.get_issue.outputs.issue_body }}
-            ---
-
-            【用户评审意见】
-            ---
-            ${{ steps.get_reviews.outputs.user_comments || '（暂无用户评审意见）' }}
-            ---
-
-            【执行步骤】
-            1. 使用Read工具读取当前文档：`docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md`
-            2. 分析用户评审意见，识别需要修订的要点
-            3. 根据评审意见中的反馈修订文档内容
-            4. 使用Write工具保存修订后的文档到原路径
-            5. 检查变更：`git status`
-            6. 如有变更，提交：`git add docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md && git commit -m "fix: revise requirement analysis based on Codex review"`
-            7. 推送：`git push origin ${{ steps.pr_details.outputs.branch }}`
-            8. 输出修订摘要（列出主要修改点）
-
-            请严格按照上述步骤执行，确保文档修订质量和提交的准确性。
+            
+            **Issue Number**
+            ${{ steps.pr_details.outputs.issue_number }}
+            
+            **Target Branch**
+            auto/requirement-analysis-issue-${{ steps.pr_details.outputs.issue_number }}
+            
+            **Document Path**
+            docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md
+            </context>
+            
+            <workflow>
+            Execute the following steps strictly in order. Complete each step before proceeding to the next.
+            
+            ## Phase 1: Prerequisites
+            1. Use the `date` tool to obtain the current accurate timestamp.
+            2. Use the `git` tool to check if branch `auto/requirement-analysis-issue-${{ steps.pr_details.outputs.issue_number }}` exists.
+               - If not exists: Output error message and **STOP immediately**.
+            3. Use the `git` tool to switch to that branch.
+            4. Use a `bash` command to verify file `docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md` exists.
+               - If not exists: Output error message and **STOP immediately**.
+            
+            ## Phase 2: Document Revision
+            1. Use `gh issue view ${{ steps.pr_details.outputs.issue_number }}` to retrieve the original requirement content.
+               - If permission denied: Output error message and **STOP immediately**.
+            2. Use the `Read` tool to read `docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md`.
+            3. Analyze the review feedback and identify specific content requiring modification.
+            4. Process each review comment according to <revision_principles> and revise the document accordingly.
+            
+            ## Phase 3: Commit Changes
+            1. Use the `Write` tool to save the revised content to `docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md`.
+            2. Use `git add` and `git commit` to commit the revision with this message:
+               ```
+               docs: modify requirement analysis for issue ${{ steps.pr_details.outputs.issue_number }}
+               ```
+            3. Use the `git` tool to push your changes.
+            </workflow>
+            
+            <revision_principles>
+            **Mandatory Rules:**
+            - Focus on business requirements, user needs, and acceptance criteria. Do NOT include technical implementation details (e.g., specific APIs, database schemas, code patterns, technology choices).
+            - All modifications must have explicit justification (user review feedback or original requirements). Unsupported changes are prohibited.
+            - Preserve the original document section structure; modify content only.
+            - Maintain document completeness and internal consistency.
+            
+            **How to Handle Review Feedback:**
+            - Clear modification suggestions: Directly adopt and update the corresponding content.
+            - Questions or concerns raised: Add clarification or supplementary explanation in the relevant section.
+            - Newly identified items requiring confirmation: Add to the "Open Questions" section.
+            - Ambiguous or contradictory feedback: Handle conservatively, prefer preserving original text, and record in "Open Questions" section.
+            </revision_principles>
+            
+            <examples>
+            **Correct Revision Example:**
+            Review feedback: "The user roles section is missing administrator permission descriptions"
+            Revision action: Add specific administrator permission descriptions to the "User Roles" section.
+            
+            **Incorrect Revision Example:**
+            Review feedback: "The feature description is not detailed enough"
+            Wrong action: Add extensive feature details not mentioned in the original requirements.
+            Correct action: Only expand on content already present in the original requirements but insufficiently documented; record anything beyond scope in "Open Questions."
+            </examples>
+            
+            <constraints>
+            - Do not delete existing valid content unless review feedback explicitly requests it.
+            - Do not add new features or requirements not mentioned in either the original requirements or review feedback.
+            - Each revision should only address the current review feedback; do not revisit historical reviews.
+            </constraints>
           claude_args: |
             --model "claude-opus-4-5-20251101"
-            --system-prompt "You are a bilingual senior product & solution architect. You excel at incorporating review feedback to improve documentation quality."
-            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(gh:*)"
+            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(sed:*),Bash(gh pr:*),Bash(gh issue:*),Bash(date),Bash(test:*)"
 

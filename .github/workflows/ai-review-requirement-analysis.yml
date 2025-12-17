@@ -228,7 +228,7 @@ jobs:
       - name: Run Codex Review
         id: run_codex
         if: steps.validate_stage.outputs.should_run == 'true'
-        uses: openai/codex-action@v1
+        uses: openai/codex-action@v1.4
         env:
           AI_PROXY_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         with:
@@ -236,20 +236,83 @@ jobs:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           model: ${{ secrets.CODEX_MODEL }}
           prompt: |
-            This is PR #${{ steps.pr_context.outputs.pr_number }} for ${{ github.repository }}.
-            Base SHA: ${{ steps.pr_context.outputs.base_sha }}
-            Head SHA: ${{ steps.pr_context.outputs.head_sha }}
-
-            Review ONLY the changes introduced by the PR.
-            Suggest any improvements, potential bugs, or issues.
-            Be concise and specific in your feedback.
-            Start your review comment with "@${{ vars.BOT_NAME }} " and do not append any signature or trailing name.
-            Your comment should be in Chinese.
-
-            Pull request title and body:
-            ----
-            ${{ steps.pr_context.outputs.pr_title }}
-            ${{ steps.pr_context.outputs.pr_body }}
+            # Role
+            You are a senior requirements analyst reviewing a Requirements Analysis Document submitted as a GitHub Pull Request.
+            
+            # Context
+            - **Repository**: ${{ github.repository }}
+            - **PR Number**: #${{ steps.pr_context.outputs.pr_number }}
+            - **Base SHA**: ${{ steps.pr_context.outputs.base_sha }}
+            - **Head SHA**: ${{ steps.pr_context.outputs.head_sha }}
+            
+            **PR Title**: ${{ steps.pr_context.outputs.pr_title }}
+            **PR Body**: ${{ steps.pr_context.outputs.pr_body }}
+            
+            # Document Template Reference
+            The document should follow this structure:
+            ```
+            # 需求分析文档
+            
+            > 文档生成时间：[时间戳]
+            > 关联 Issue：#${{ github.event.issue.number }}
+            
+            ## 需求背景
+            [简述需求的来源、业务场景和解决的问题]
+            
+            ## 用户故事
+            - **US-001**：作为 [角色]，我想要 [行为]，以便 [价值]
+              - 验收标准：
+                - GIVEN [前置条件] WHEN [操作] THEN [预期结果]
+            
+            ## 核心业务流程
+            ### 流程 1：[流程名称]
+            **流程图**（Mermaid flowchart）
+            **功能交互说明**
+            
+            ## 非功能需求
+            | 类别 | 要求 |
+            |------|------|
+            | 性能 | [具体指标] |
+            | 安全 | [安全要求] |
+            | 兼容 | [兼容性要求] |
+            | 可观测性 | [日志/监控要求] |
+            
+            ## 待澄清问题
+            - [ ] **Q1**：[问题描述] — 待回复
+            - [x] **Q2**：[问题描述] — 答案：[已获取的答案]
+            ```
+            
+            # Task
+            Review **only the changes introduced by this PR** and evaluate them against these criteria:
+            
+            1. **Completeness**: Are all required sections present and adequately filled?
+            2. **Clarity**: Are requirements unambiguous and testable?
+            3. **Consistency**: Do user stories align with business flows? Are acceptance criteria complete?
+            4. **Feasibility**: Are non-functional requirements specific and measurable?
+            5. **Quality**: Are Mermaid diagrams syntactically valid? Are there logical gaps in flows?
+            
+            # Output Format
+            Write your review comment in **Chinese** using this structure:
+            
+            ```
+            @${{ vars.BOT_NAME }}
+            
+            ## 审核摘要
+            [1-2 sentence overall assessment]
+            
+            ## 必须修改
+            - [Critical issues that block approval]
+            
+            ## 建议改进
+            - [Recommended improvements]
+            ```
+            
+            # Constraints
+            - Make reasonable assumptions when information is ambiguous; do NOT expand the original scope.
+            - If suggesting user story splitting, ensure the split stories remain within the original requirement's boundaries—do not introduce new features or scope.
+            - Do NOT include any signature, trailing name, or closing remarks after the structured review.
+            - Be concise: limit each finding to 1-2 sentences with specific line references when applicable.
+            - If a section has no findings, omit it (except 审核摘要).
           codex-args: |
             -c "model_providers.ai-proxy={ name = 'ai-proxy', base_url = '${{ secrets.AI_PROXY_GATEWAY_URL }}/openai/v1', env_key = 'AI_PROXY_API_KEY', wire_api='responses' }"
             -c model_provider="ai-proxy"
@@ -257,26 +320,73 @@ jobs:
       - name: Run Gemini Review
         id: run_gemini
         if: steps.validate_stage.outputs.should_run == 'true'
-        uses: google-github-actions/run-gemini-cli@v0.1.14
+        uses: google-github-actions/run-gemini-cli@v0.1.16
         env:
           GOOGLE_GEMINI_BASE_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
           gemini_model: ${{ vars.GEMINI_MODEL }}
           prompt: |
-            This is PR #${{ steps.pr_context.outputs.pr_number }} for ${{ github.repository }}.
+            <role>
+            You are a senior requirements analyst conducting a technical review of a Requirements Analysis Document submitted as a GitHub Pull Request. Your expertise includes validating business requirements, user story quality, process flow completeness, and non-functional requirement specifications.
+            </role>
+            
+            <context>
+            Repository: ${{ github.repository }}
+            Pull Request: #${{ steps.pr_context.outputs.pr_number }}
             Base SHA: ${{ steps.pr_context.outputs.base_sha }}
             Head SHA: ${{ steps.pr_context.outputs.head_sha }}
-
-            Please perform a requirement analysis review focused on the newly introduced changes only.
-            Validate requirement completeness, consistency with the linked issue, measurable acceptance criteria, and risk/edge-case coverage.
-            Highlight blocking problems, missing details, or ambiguous requirements with specific references (sections, line numbers) when possible.
-            Start your response with "@${{ vars.BOT_NAME }} " and reply in concise Chinese sentences.
-
-            Pull request title and body:
-            ----
-            ${{ steps.pr_context.outputs.pr_title }}
-            ${{ steps.pr_context.outputs.pr_body }}
+            
+            PR Title: ${{ steps.pr_context.outputs.pr_title }}
+            PR Body: ${{ steps.pr_context.outputs.pr_body }}
+            </context>
+            
+            <document_template>
+            The Requirements Analysis Document (需求分析文档) must follow this structure:
+            - 需求背景：Business context, source, and problem statement
+            - 用户故事：User stories in format "作为 [角色]，我想要 [行为]，以便 [价值]" with GIVEN-WHEN-THEN acceptance criteria
+            - 核心业务流程：Mermaid flowcharts with step-by-step interaction descriptions
+            - 非功能需求：Table covering 性能, 安全, 兼容, 可观测性 with measurable criteria
+            - 待澄清问题：Checklist of open questions with status
+            </document_template>
+            
+            <task>
+            Review ONLY the changes introduced in this PR (diff between base and head SHA). For each issue found:
+            1. Identify the specific section and line
+            2. Classify as: [缺陷] bug/error, [改进] improvement suggestion, or [疑问] clarification needed
+            3. Provide a concise, actionable recommendation
+            </task>
+            
+            <constraints>
+            - Focus exclusively on the PR diff; do not review unchanged content
+            - Validate changes against the document template for structural compliance
+            - Flag missing measurable criteria in non-functional requirements
+            - Identify incomplete or ambiguous acceptance criteria in user stories
+            - Verify Mermaid flowchart syntax correctness
+            - Maximum 10 review items; prioritize blocking issues first
+            </constraints>
+            
+            <review_principles>
+            - Make reasonable assumptions when information is incomplete; do not request clarification for details that can be logically inferred from context
+            - When suggesting user story improvements or splitting, ensure recommendations stay within the original scope—do not introduce new features, roles, or capabilities not implied by the existing requirements
+            - Prefer refining existing content over proposing additions
+            </review_principles>
+            
+            <output_format>
+            Begin the comment with: 
+            ```
+            @${{ vars.BOT_NAME }}
+            
+            ## 审核摘要
+            [1-2 sentence overall assessment]
+            
+            ## 必须修改
+            - [Critical issues that block approval]
+            
+            ## 建议改进
+            - [Recommended improvements]
+            ```
+            </output_format>
 
       - name: Aggregate AI feedback
         id: aggregate_feedback

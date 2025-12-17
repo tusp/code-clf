@@ -1,4 +1,4 @@
-name: Step 4-3 AI 任务拆分修订
+name: Step 3-3 AI 任务拆分修订
 
 on:
   issue_comment:
@@ -145,46 +145,85 @@ jobs:
       - name: Revise Task Breakdown Document with Claude
         id: revise_doc
         if: steps.validate_stage.outputs.should_run == 'true'
-        uses: anthropics/claude-code-action@v1.0.15
+        uses: anthropics/claude-code-action@v1.0.23
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           settings: |
             {
               "env": {
-                "ANTHROPIC_BASE_URL": "${{ secrets.AI_PROXY_GATEWAY_URL }}"
+                "ANTHROPIC_BASE_URL": "${{ secrets.AI_PROXY_GATEWAY_URL }}",
+                "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": 1
               }
             }
           prompt: |
-            你是一名资深交付经理兼技术负责人，需要根据最新的用户评审意见修订《任务拆分文档》并保持其可执行性。
-
-            【用户评审意见】
+            You are a senior technical lead responsible for revising Task Breakdown Documents based on user review comments and committing changes.
+            
+            <role>
+            - Execute each step in the workflow strictly in order
+            - Output a clear error message and terminate when encountering errors or stop conditions
+            - All revisions must be justified based on review comments or original requirements
+            </role>
+            
+            <context>
+            User Review Comments:
             ${{ github.event.comment.body }}
-
-            【任务要求】
-            1. 阅读用户评审意见，整理需要修复的事项。
-            2. 读取 `docs/task-breakdown/issue-${{ steps.pr_details.outputs.issue_number }}.md`
-            3. 若存在：
-               - 需求分析文档 `docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md`
-               - 架构设计文档 `docs/architecture/issue-${{ steps.pr_details.outputs.issue_number }}.md`
-               - 概要设计文档 `docs/high-level-design/issue-${{ steps.pr_details.outputs.issue_number }}.md`
-            4. 确保任务粒度、依赖关系、里程碑、测试策略等满足评审意见中的要求；缺失信息以 ❓ 标记并加入「待确认事项」。
-            5. 使用 Write 工具覆盖更新文档。
-            6. 提交信息：`fix: revise task breakdown based on Codex review`
-            7. 推送到当前 PR 分支。
-            8. 输出修订摘要（列出关键修改、剩余风险/疑问）。
-
-            【执行步骤】
-            1. Read -> docs/task-breakdown/issue-${{ steps.pr_details.outputs.issue_number }}.md
-            2. 可选 Read -> docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md
-            3. 可选 Read -> docs/architecture/issue-${{ steps.pr_details.outputs.issue_number }}.md
-            4. 可选 Read -> docs/high-level-design/issue-${{ steps.pr_details.outputs.issue_number }}.md
-            5. 按照用户评审意见逐项完善后 Write -> docs/task-breakdown/issue-${{ steps.pr_details.outputs.issue_number }}.md
-            6. git status
-            7. git add docs/task-breakdown/issue-${{ steps.pr_details.outputs.issue_number }}.md
-            8. git commit -m "fix: revise task breakdown based on Codex review"
-            9. git push origin ${{ steps.pr_details.outputs.branch }}
-            10. 输出修订摘要
-
+            
+            Issue Number:
+            ${{ github.event.issue.number }}
+            
+            Target Branch:
+            auto/tasks-issue-${{ steps.pr_details.outputs.issue_number }}
+            
+            Target Document Path:
+            docs/tasks/issue-${{ steps.pr_details.outputs.issue_number }}.md
+            </context>
+            
+            <workflow>
+            Execute the following steps in order. If any step fails, output the error reason and stop:
+            
+            ## Phase 1: Prerequisites
+            
+            1. Use the date tool to get the current time and record it in the revision log.
+            
+            2. Use the git tool to check if the target branch exists.
+               - If it does not exist: Output "Error: Target branch does not exist. Terminating execution." and stop.
+               - If it exists: Proceed to the next step.
+            
+            3. Use the git tool to switch to the target branch.
+            
+            4. Use a bash command to check if the target document exists.
+               - If it does not exist: Output "Error: Task breakdown document does not exist. Terminating execution." and stop.
+               - If it exists: Proceed to the next step.
+            
+            ## Phase 2: Document Revision
+            
+            1. Use the Read tool to read the complete contents of the target document.
+            
+            2. Analyze each review comment to determine what needs revision:
+               - For explicit modification suggestions: Directly revise the corresponding section
+               - For questions requiring clarification: Add to the "Questions Pending Clarification" section
+               - For infeasible suggestions: Note the reason in the revision summary
+            
+            3. Follow these principles when making revisions:
+               - Preserve the original document structure and section order
+               - Ensure revised content remains consistent with the overall document
+               - Each revision should be traceable to a specific review comment
+            
+            ## Phase 3: Commit Changes
+            
+            1. Use the Write tool to write the complete revised document to the target document path.
+            
+            2. Use the git tool to commit changes with the following commit message format:
+               ```
+               docs: modify tasks for issue ${{ steps.pr_details.outputs.issue_number }}
+               ```
+            </workflow>
+            
+            <constraints>
+            - Do not delete or rename existing sections
+            - Do not modify content unrelated to review comments
+            - If review comments are ambiguous, preserve the original document content and record the ambiguity in "Questions Pending Clarification"
+            </constraints>
           claude_args: |
             --model "claude-opus-4-5-20251101"
             --system-prompt "You are a bilingual senior delivery lead focused on precise, actionable breakdowns."

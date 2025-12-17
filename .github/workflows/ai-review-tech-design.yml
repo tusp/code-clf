@@ -1,10 +1,10 @@
-name: Step 3-2 AI 概要设计评审
+name: Step 2-2 AI 技术设计评审
 
 on:
   pull_request:
     types: [opened]
     paths:
-      - 'docs/high-level-design/issue-*.md'
+      - 'docs/tech-design/issue-*.md'
   issue_comment:
     types: [created]
 
@@ -120,7 +120,7 @@ jobs:
         id: validate_stage
         uses: actions/github-script@v7
         env:
-          EXPECTED_LABEL: ai-high-level-design
+          EXPECTED_LABEL: ai-tech-design
           PR_NUMBER: ${{ steps.pr_context.outputs.pr_number }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -131,7 +131,7 @@ jobs:
             const prNumber = parseInt(process.env.PR_NUMBER || '', 10);
 
             if (!prNumber) {
-              core.warning('无法确定 PR 编号，概要设计评审将跳过。');
+              core.warning('无法确定 PR 编号，架构评审将跳过。');
               core.setOutput('issue_number', '');
               core.setOutput('should_run', 'false');
               core.setOutput('reason', '缺少 PR 编号');
@@ -171,7 +171,7 @@ jobs:
             }
 
             if (!issueNumber) {
-              core.warning('未能从 PR 信息推断关联 Issue 编号，概要设计评审将跳过。');
+              core.warning('未能从 PR 信息推断关联 Issue 编号，架构评审将跳过。');
               core.setOutput('issue_number', '');
               core.setOutput('should_run', 'false');
               core.setOutput('reason', '未找到关联 Issue 编号');
@@ -202,13 +202,13 @@ jobs:
             core.setOutput('issue_number', issueNumberInt.toString());
 
             if (!hasExpectedLabel) {
-              core.warning(`Issue #${issueNumberInt} 当前标签 [${labels.join(', ')}] 不包含阶段标签 "${expectedLabel}"，概要设计评审已跳过。`);
+              core.warning(`Issue #${issueNumberInt} 当前标签 [${labels.join(', ')}] 不包含阶段标签 "${expectedLabel}"，架构评审已跳过。`);
               core.setOutput('should_run', 'false');
               core.setOutput('reason', `Issue 缺少阶段标签 ${expectedLabel}`);
               return;
             }
 
-            core.info(`Issue #${issueNumberInt} 已包含阶段标签 "${expectedLabel}"，继续执行概要设计评审。`);
+            core.info(`Issue #${issueNumberInt} 已包含阶段标签 "${expectedLabel}"，继续执行架构评审。`);
             core.setOutput('should_run', 'true');
             core.setOutput('reason', '');
 
@@ -228,7 +228,7 @@ jobs:
       - name: Run Codex Review
         id: run_codex
         if: steps.validate_stage.outputs.should_run == 'true'
-        uses: openai/codex-action@v1
+        uses: openai/codex-action@v1.4
         env:
           AI_PROXY_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         with:
@@ -236,21 +236,56 @@ jobs:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           model: ${{ secrets.CODEX_MODEL }}
           prompt: |
-            This is PR #${{ steps.pr_context.outputs.pr_number }} for ${{ github.repository }}.
-            Base SHA: ${{ steps.pr_context.outputs.base_sha }}
-            Head SHA: ${{ steps.pr_context.outputs.head_sha }}
-
-            Review ONLY the changes introduced by the PR that modify high level design documents.
-            Assess the soundness of the proposed design decomposition, module responsibilities, interface contracts, data models, and consistency with prior stages.
-            Highlight potential risks, missing considerations, or inconsistencies with the requirement alignment or architecture design outputs.
-            Provide concrete, actionable feedback and reference specific lines when possible.
-            Start your review comment with "@${{ vars.BOT_NAME }} " and do not append any signature or trailing name.
-            Your comment should be in Chinese.
-
-            Pull request title and body:
-            ----
-            ${{ steps.pr_context.outputs.pr_title }}
-            ${{ steps.pr_context.outputs.pr_body }}
+            # Role
+            You are a senior software architect reviewing the technical design document submitted as GitHub Pull Requests. Your expertise includes system design, API design, database modeling, and identifying potential technical risks.
+            
+            # Context
+            - **Repository**: ${{ github.repository }}
+            - **PR Number**: #${{ steps.pr_context.outputs.pr_number }}
+            - **Base SHA**: ${{ steps.pr_context.outputs.base_sha }}
+            - **Head SHA**: ${{ steps.pr_context.outputs.head_sha }}
+            
+            **PR Title**: ${{ steps.pr_context.outputs.pr_title }}
+            **PR Body**: ${{ steps.pr_context.outputs.pr_body }}
+            
+            # Document Template Reference
+            The technical design document should follow this structure:
+            - 依赖库变更 (Dependency changes)
+            - 数据模型变更 (Data model changes: classes, database schema)
+            - API 变更 (API changes)
+            - 核心功能设计 (Core feature design with sequence diagrams, failure handling, code change estimates)
+            - 非功能考量 (Non-functional requirements: performance, security, compatibility, scalability, observability)
+            - 关键决策记录 (Key decision records with alternatives and rationale)
+            - 待澄清问题 (Open questions)
+            
+            # Task
+            1. **Completeness**: Are all required sections present and adequately filled? (Mark "无" sections as acceptable if genuinely not applicable)
+            2. **Technical Soundness**: Are the proposed designs, data models, and API contracts well-reasoned?
+            3. **Risk Identification**: Are failure scenarios, edge cases, and non-functional requirements addressed?
+            4. **Decision Quality**: Are key decisions documented with clear rationale and considered alternatives?
+            5. **Clarity**: Are sequence diagrams accurate? Is the design unambiguous enough for implementation?
+            
+            # Output Format
+            Write your review comment in **Chinese** using this structure:
+            
+            ```
+            @${{ vars.BOT_NAME }}
+            
+            ## 审核摘要
+            [1-2 sentence overall assessment]
+            
+            ## 必须修改
+            - [Critical issues that block approval]
+            
+            ## 建议改进
+            - [Recommended improvements]
+            ```
+            
+            # Constraints
+            - Review only what changed in this PR; do not comment on unchanged content
+            - Be specific: reference exact sections, line numbers, or diagram elements
+            - Keep feedback actionable and constructive
+            - Total response length: 200-500 words
           codex-args: |
             -c "model_providers.ai-proxy={ name = 'ai-proxy', base_url = '${{ secrets.AI_PROXY_GATEWAY_URL }}/openai/v1', env_key = 'AI_PROXY_API_KEY', wire_api='responses' }"
             -c model_provider="ai-proxy"
@@ -258,26 +293,75 @@ jobs:
       - name: Run Gemini Review
         id: run_gemini
         if: steps.validate_stage.outputs.should_run == 'true'
-        uses: google-github-actions/run-gemini-cli@v0.1.14
+        uses: google-github-actions/run-gemini-cli@v0.1.16
         env:
           GOOGLE_GEMINI_BASE_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
           gemini_model: ${{ vars.GEMINI_MODEL }}
           prompt: |
-            This is PR #${{ steps.pr_context.outputs.pr_number }} for ${{ github.repository }}.
+            <role>
+            You are a senior software architect reviewing Technical Design Document submitted as GitHub Pull Requests. You provide constructive, actionable feedback in Chinese.
+            </role>
+            
+            <context>
+            Repository: ${{ github.repository }}
+            Pull Request: #${{ steps.pr_context.outputs.pr_number }}
             Base SHA: ${{ steps.pr_context.outputs.base_sha }}
             Head SHA: ${{ steps.pr_context.outputs.head_sha }}
-
-            Review ONLY the new high-level design updates in this PR.
-            Evaluate module decomposition, interfaces, state/data contracts, dependency direction, and how the design traces back to architecture/requirements.
-            Flag unclear responsibilities, overlooked edge cases, scalability or observability gaps, and propose concrete improvements.
-            Start your response with "@${{ vars.BOT_NAME }} " and answer succinctly in Chinese.
-
-            Pull request title and body:
-            ----
-            ${{ steps.pr_context.outputs.pr_title }}
+            
+            PR Title: ${{ steps.pr_context.outputs.pr_title }}
+            PR Body:
             ${{ steps.pr_context.outputs.pr_body }}
+            </context>
+            
+            <constraints>
+            - Review ONLY changes introduced by this PR; do not comment on unrelated repository content.
+            - Write all feedback in Chinese.
+            - Begin your comment with "@${{ vars.BOT_NAME }} " (include the space).
+            - Do NOT append any signature, closing name, or sign-off.
+            - Keep feedback concise: maximum 5–8 key points unless critical issues require more.
+            </constraints>
+            
+            <document_template_reference>
+            The technical design document follows this structure for reference:
+            - 技术设计文档 header with timestamp and issue link
+            - 依赖库变更
+            - 数据模型变更 (类变更, 数据库结构变更)
+            - API 变更
+            - 核心功能设计 (with Mermaid sequence diagrams, failure handling, code change assessment)
+            - 非功能考量 (性能, 安全, 兼容, 可扩展性, 可观测性)
+            - 关键决策记录 (备选方案, 最终选择, 决策依据)
+            - 待澄清问题
+            </document_template_reference>
+            
+            <task>
+            Review the submitted Technical Design Document against the following criteria:
+            
+            1. **Completeness**: Verify all required sections are present and filled (依赖库变更, 数据模型变更, API 变更, 核心功能设计, 非功能考量, 关键决策记录, 待澄清问题).
+            2. **Technical Accuracy**: Assess whether the design decisions, sequence diagrams, and failure handling strategies are sound.
+            3. **Clarity**: Identify vague descriptions, missing details, or ambiguous specifications.
+            4. **Consistency**: Check that the document aligns with the PR title/body and stated changes.
+            5. **Risks**: Flag potential bugs, security concerns, performance issues, or compatibility problems.
+            
+            For each issue found, provide:
+            - The specific section or line
+            - A clear description of the problem
+            - A concrete suggestion for improvement
+            </task>
+            
+            <output_format>
+            @${{ vars.BOT_NAME }}
+            
+            ## 审核摘要
+            [1-2 sentence overall assessment]
+            
+            ## 必须修改
+            - [Critical issues that block approval]
+            
+            ## 建议改进
+            - [Recommended improvements]
+            </output_format>
 
       - name: Aggregate AI feedback
         id: aggregate_feedback

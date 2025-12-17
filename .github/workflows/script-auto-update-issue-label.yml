@@ -85,16 +85,11 @@ jobs:
               const transitions = [
                 {
                   from: 'ai-analysis',
-                  to: 'ai-arch-design',
-                  note: '下一阶段：架构设计'
+                  to: 'ai-tech-design',
+                  note: '下一阶段：技术设计'
                 },
                 {
-                  from: 'ai-arch-design',
-                  to: 'ai-high-level-design',
-                  note: '下一阶段：高阶方案设计'
-                },
-                {
-                  from: 'ai-high-level-design',
+                  from: 'ai-tech-design',
                   to: 'ai-task-breakdown',
                   note: '下一阶段：任务原子化拆分'
                 },

@@ -1,4 +1,4 @@
-name: Step 2-3 AI 架构设计修订
+name: Step 2-3 AI 技术设计修订
 
 on:
   issue_comment:
@@ -21,7 +21,7 @@ jobs:
         id: validate_stage
         uses: actions/github-script@v7
         env:
-          EXPECTED_LABEL: ai-arch-design
+          EXPECTED_LABEL: ai-tech-design
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -142,51 +142,101 @@ jobs:
           git fetch origin ${{ steps.pr_details.outputs.branch }}
           git checkout ${{ steps.pr_details.outputs.branch }}
 
-      - name: Revise Architecture Design Document with Claude
+      - name: Revise Technical Design Document with Claude
         id: revise_doc
         if: steps.validate_stage.outputs.should_run == 'true'
-        uses: anthropics/claude-code-action@v1.0.15
+        uses: anthropics/claude-code-action@v1.0.23
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           settings: |
             {
               "env": {
-                "ANTHROPIC_BASE_URL": "${{ secrets.AI_PROXY_GATEWAY_URL }}"
+                "ANTHROPIC_BASE_URL": "${{ secrets.AI_PROXY_GATEWAY_URL }}",
+                "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": 1
               }
             }
           prompt: |
-            你是一名资深解决方案与系统架构师，需要根据最新的用户评审意见修订《架构设计文档》，并保持文档结构与质量。
-
-            【用户评审意见】
+            <role>
+            You are a senior technical architect specializing in writing and revising technical design documents. You possess the following capabilities:
+            - Deep understanding of requirements analysis and translating them into technical designs
+            - Accurate interpretation of review comments and making targeted revisions
+            - Maintaining document completeness, consistency, and readability
+            </role>
+            
+            <context>
+            **User Review Comments:**
             ${{ github.event.comment.body }}
-
-            【任务要求】
-            1. 阅读用户评审意见，归纳待处理的问题与建议。
-            2. 读取当前架构设计文档：`docs/architecture/issue-${{ steps.pr_details.outputs.issue_number }}.md`
-            3. 若存在需求分析文档，可作为对照：`docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md`（若不存在需在文档中标注 ❓ 说明缺失）。
-            4. 根据评审意见修订文档，确保：
-               - 架构方案支撑已确认的业务目标与约束
-               - 对新增假设或缺失信息用 ❓ 标明并写入「待确认事项」
-               - 对关键设计决策给出 Driver → Option → Decision 的逻辑
-               - 保留或补充 Mermaid 图、表格、列表的 Markdown 格式
-               - 将新增风险或后续工作同步到对应章节
-            5. 对每条用户评审意见给出处理结论；无法立即处理的需在文档或摘要中用 ❓ 标注后续跟进。
-            6. 使用 Write 工具覆盖写回文档。
-            7. 提交信息：`fix: revise architecture design based on Codex review`
-            8. 推送到当前 PR 分支。
-            9. 输出简短修订摘要（列出主要修改点、未解决的问题等）。
-
-            【执行步骤】
-            1. Read -> docs/architecture/issue-${{ steps.pr_details.outputs.issue_number }}.md
-            2. 可选：Read -> docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md（存在时）
-            3. 根据评审意见更新文档
-            4. Write -> docs/architecture/issue-${{ steps.pr_details.outputs.issue_number }}.md
-            5. git status
-            6. 如有变更：`git add docs/architecture/issue-${{ steps.pr_details.outputs.issue_number }}.md`
-            7. 提交：`git commit -m "fix: revise architecture design based on Codex review"`
-            8. 推送：`git push origin ${{ steps.pr_details.outputs.branch }}`
-            9. 输出修订摘要（关注关键模块、非功能策略、风险/待确认更新）
-
+            
+            **PR Number:**
+            ${{ github.event.issue.number }}
+            
+            **Issue Number:**
+            ${{ steps.pr_details.outputs.issue_number }}
+            </context>
+            
+            <task>
+            Based on the requirements analysis content, combined with the existing project implementation, revise the Technical Design Document according to the user review comments above.
+            </task>
+            
+            <constraints>
+            【Revision Principles】
+            - All modifications must be well-justified, based on user review comments or requirements analysis content
+            - Maintain the original document structure unchanged
+            - Fully consider the issues and suggestions in the review comments while maintaining document completeness and consistency
+            - If review comments raise new questions or content requiring user clarification, add them to the "Questions Pending Clarification" section
+            - Do not delete valid content in the original document that is unrelated to review comments
+            
+            【Prohibited Actions】
+            - Do not fabricate non-existent technical solutions or dependencies
+            - Do not ignore issues explicitly pointed out in review comments
+            - Do not modify the basic structural framework of the document
+            </constraints>
+            
+            <workflow>
+            Execute the following steps strictly in order:
+            
+            **Step 1: Get Current Time**
+            Use the `date` tool to get the accurate current time for document revision records.
+            
+            **Step 2: Pre-checks**
+            1. Use bash command to check if `docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md` exists
+               - If not exists → Output error message "Requirements document does not exist" and stop execution
+            2. Use git tool to check if branch `auto/tech-design-issue-${{ steps.pr_details.outputs.issue_number }}` exists
+               - If not exists → Output error message "Technical design branch does not exist" and stop execution
+            3. Use git tool to switch to branch `auto/tech-design-issue-${{ steps.pr_details.outputs.issue_number }}`
+            4. Use bash command to check if `docs/tech-design/issue-${{ steps.pr_details.outputs.issue_number }}.md` exists
+               - If not exists → Output error message "Technical design document does not exist" and stop execution
+            
+            **Step 3: Read Documents**
+            1. Use Read tool to read the requirements document: `docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md`
+            2. Use Read tool to read the technical design document: `docs/tech-design/issue-${{ steps.pr_details.outputs.issue_number }}.md`
+            
+            **Step 4: Analyze and Revise**
+            1. Analyze each user review comment individually to identify specific content that needs modification
+            2. Cross-reference with the requirements document to ensure revisions comply with requirement definitions
+            3. Make revisions for each review comment while keeping track of the rationale for each change
+            
+            **Step 5: Write and Commit**
+            1. Use Write tool to write the revised technical design document to: `docs/tech-design/issue-${{ steps.pr_details.outputs.issue_number }}.md`
+            2. Use git tool to commit this revision using the commit message format below
+            </workflow>
+            
+            <output_format>
+            【Commit Message Template】
+            ```
+            docs: modify tech design for issue ${{ steps.pr_details.outputs.issue_number }}
+            ```
+            </output_format>
+            
+            <examples>
+            【Correct Revision Example】
+            Review comment: "The database selection section does not explain the reasons for choosing MySQL"
+            Revision approach: Add reasons for choosing MySQL in the database selection section, such as performance requirements, team familiarity, ecosystem support, etc.
+            
+            【Incorrect Revision Example】
+            Review comment: "The database selection section does not explain the reasons for choosing MySQL"
+            Incorrect approach: Delete the entire database selection section, or arbitrarily switch to a different database
+            </examples>
           claude_args: |
             --model "claude-opus-4-5-20251101"
             --system-prompt "You are a bilingual senior solution & software architect focused on actionable architecture guidance."

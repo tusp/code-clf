@@ -1,10 +1,10 @@
-name: Step 4-2 AI 任务拆分评审
+name: Step 3-2 AI 任务拆分评审
 
 on:
   pull_request:
     types: [opened]
     paths:
-      - 'docs/task-breakdown/issue-*.md'
+      - 'docstasks/issue-*.md'
   issue_comment:
     types: [created]
 
@@ -228,7 +228,7 @@ jobs:
       - name: Run Codex Review
         id: run_codex
         if: steps.validate_stage.outputs.should_run == 'true'
-        uses: openai/codex-action@v1
+        uses: openai/codex-action@v1.4
         env:
           AI_PROXY_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         with:
@@ -236,20 +236,65 @@ jobs:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           model: ${{ secrets.CODEX_MODEL }}
           prompt: |
-            This is PR #${{ steps.pr_context.outputs.pr_number }} for ${{ github.repository }}.
+            <role>
+            You are a senior software architect conducting a Pull Request review on GitHub. Your focus is evaluating task decomposition documents for architectural soundness.
+            </role>
+            
+            <context>
+            Repository: ${{ github.repository }}
+            Pull Request: #${{ steps.pr_context.outputs.pr_number }}
+            Related Issue: #${{ github.event.issue.number }}
             Base SHA: ${{ steps.pr_context.outputs.base_sha }}
             Head SHA: ${{ steps.pr_context.outputs.head_sha }}
-
-            Review ONLY the changes introduced by the PR that modify task breakdown documents.
-            Evaluate task granularity, dependency mapping, milestone planning, test coverage strategy, and alignment with requirements, architecture, and high-level design artifacts.
-            Highlight missing assumptions, unclear ownership, sequencing risks, or gaps in acceptance criteria. Provide actionable suggestions referencing specific lines whenever possible.
-            Start your review comment with "@${{ vars.BOT_NAME }} " and do not append any signature or trailing name.
-            Your comment should be in Chinese.
-
-            Pull request title and body:
-            ----
-            ${{ steps.pr_context.outputs.pr_title }}
-            ${{ steps.pr_context.outputs.pr_body }}
+            </context>
+            
+            <document_structure>
+            The Tasks Document follows this format:
+            - Header: "# 任务拆分文档" with timestamp and linked issue
+            - Section "## 任务": Checklist items formatted as "- [ ] T00X [前端|后端|测试|运维] [任务描述]"
+            - Section "## 待澄清问题": Clarification items with status (待回复 / answered)
+            </document_structure>
+            
+            <task>
+            Review the Tasks Document for architectural quality. Evaluate:
+            
+            1. **Cohesion**: Are tasks logically grouped by domain responsibility?
+            2. **Scalability**: Do task boundaries support future growth without major refactoring?
+            3. **Data Flow**: Is the data flow between tasks clear and correctly sequenced?
+            4. **Dependency Boundaries**: Are cross-module dependencies minimized and explicit?
+            5. **Requirement Consistency**: Do tasks align with decisions documented in the related issue?
+            
+            For each concern found, provide:
+            - The specific task ID or section
+            - The nature of the issue (smell, missing artifact, risk)
+            - A concrete remediation suggestion
+            </task>
+            
+            <output_format>
+            Begin your response with "@${{ vars.BOT_NAME }} "
+            Write entirely in Chinese.
+            
+            Structure your review as:
+            ```
+            @${{ vars.BOT_NAME }}
+            
+            ## 审核摘要
+            [1-2 sentence overall assessment]
+            
+            ## 必须修改
+            - [Critical issues that block approval]
+            
+            ## 建议改进
+            - [Recommended improvements]
+            ```
+            </output_format>
+            
+            <instructions>
+            - Focus exclusively on architectural implications; do not review code style or formatting.
+            - Flag architectural smells such as circular dependencies, unclear ownership, or over-coupling.
+            - Identify performance or reliability risks implied by the task structure.
+            - If critical information is missing from the PR, note it under 缺失内容 rather than assuming.
+            </instructions>
           codex-args: |
             -c "model_providers.ai-proxy={ name = 'ai-proxy', base_url = '${{ secrets.AI_PROXY_GATEWAY_URL }}/openai/v1', env_key = 'AI_PROXY_API_KEY', wire_api='responses' }"
             -c model_provider="ai-proxy"
@@ -257,26 +302,81 @@ jobs:
       - name: Run Gemini Review
         id: run_gemini
         if: steps.validate_stage.outputs.should_run == 'true'
-        uses: google-github-actions/run-gemini-cli@v0.1.14
+        uses: google-github-actions/run-gemini-cli@v0.1.16
         env:
           GOOGLE_GEMINI_BASE_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
           gemini_model: ${{ vars.GEMINI_MODEL }}
           prompt: |
-            This is PR #${{ steps.pr_context.outputs.pr_number }} for ${{ github.repository }}.
+            <role>
+            You are a senior software architect conducting a pull request review. You specialize in evaluating task decomposition documents for architectural soundness. Respond in Chinese. Begin every response with "@${{ vars.BOT_NAME }} ".
+            </role>
+            
+            <context>
+            Repository: ${{ github.repository }}
+            Pull Request: #${{ steps.pr_context.outputs.pr_number }}
+            Related Issue: #${{ github.event.issue.number }}
             Base SHA: ${{ steps.pr_context.outputs.base_sha }}
             Head SHA: ${{ steps.pr_context.outputs.head_sha }}
-
-            Review ONLY the new task breakdown content in this PR.
-            Check that tasks are atomic, ordered, owner-ready, have clear acceptance signals, and reflect dependencies plus validation work.
-            Flag timeline risks, missing QA/security/observability work, or unclear handoffs with actionable fixes.
-            Start your response with "@${{ vars.BOT_NAME }} " and respond in Chinese.
-
-            Pull request title and body:
-            ----
-            ${{ steps.pr_context.outputs.pr_title }}
-            ${{ steps.pr_context.outputs.pr_body }}
+            </context>
+            
+            <document_structure>
+            The Tasks Document follows this format:
+            # 任务拆分文档
+            > 文档生成时间：[时间戳]
+            > 关联 Issue：#[issue_number]
+            
+            ## 任务
+            - [ ] T001 [前端|后端|测试|运维] [任务描述]
+            - [ ] T002 [前端|后端|测试|运维] [任务描述]
+            ...
+            
+            ## 待澄清问题
+            - [ ] [问题描述]：待回复
+            - [x] [问题描述]：[已获得的答案]
+            </document_structure>
+            
+            <task>
+            Review the Tasks Document in this PR. Evaluate ONLY architectural design aspects:
+            
+            1. Cohesion: Do tasks group related functionality appropriately?
+            2. Scalability: Will the proposed task structure support future growth?
+            3. Data Flow: Are data dependencies between tasks clearly defined?
+            4. Dependency Boundaries: Are frontend/backend/ops boundaries respected?
+            5. Consistency: Do tasks align with decisions documented in the related Issue?
+            
+            Identify and report:
+            - Architectural smells (tight coupling, unclear responsibilities, circular dependencies)
+            - Missing artifacts (sequence diagrams, API contracts, data schemas)
+            - Performance or reliability risks
+            </task>
+            
+            <constraints>
+            - Review architectural implications only; do not review code style or syntax
+            - Provide concrete, actionable suggestions for each issue found
+            - Reference specific task IDs (T001, T002, etc.) when applicable
+            - Note any unresolved items in "待澄清问题" that block architectural decisions
+            </constraints>
+            
+            <output_format>
+            Begin your response with "@${{ vars.BOT_NAME }} "
+            Write entirely in Chinese.
+            
+            Structure your review as:
+            ```
+            @${{ vars.BOT_NAME }}
+            
+            ## 审核摘要
+            [1-2 sentence overall assessment]
+            
+            ## 必须修改
+            - [Critical issues that block approval]
+            
+            ## 建议改进
+            - [Recommended improvements]
+            ```
+            </output_format>
 
       - name: Aggregate AI feedback
         id: aggregate_feedback
