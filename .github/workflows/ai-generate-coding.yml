@@ -2,7 +2,7 @@ name: Step 4-1 AI 编码
 
 on:
   issues:
-    types: [opened, labeled]
+    types: [labeled]
 
 permissions:
   id-token: write
@@ -160,9 +160,9 @@ jobs:
             </task>
                         
             <pr_template>
-            **Title**：Issue ${{ github.event.issue.number }} 编码实现
+            **Title**: Issue #${{ github.event.issue.number }} 编码实现
             
-            **Description**：
+            **Description**: 
             ## 关联 Issue
             closes #${{ github.event.issue.number }}
             

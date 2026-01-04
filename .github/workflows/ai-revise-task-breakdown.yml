@@ -217,6 +217,8 @@ jobs:
                ```
                docs: modify tasks for issue ${{ steps.pr_details.outputs.issue_number }}
                ```
+            
+            3. Use the `git` tool to push your changes.
             </workflow>
             
             <constraints>
@@ -226,6 +228,5 @@ jobs:
             </constraints>
           claude_args: |
             --model "claude-opus-4-5-20251101"
-            --system-prompt "You are a bilingual senior delivery lead focused on precise, actionable breakdowns."
             --allowedTools "Read,Write,Edit,Bash(git:*),Bash(gh:*)"
 

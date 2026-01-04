@@ -3,8 +3,6 @@ name: Step 3-2 AI 任务拆分评审
 on:
   pull_request:
     types: [opened]
-    paths:
-      - 'docstasks/issue-*.md'
   issue_comment:
     types: [created]
 

@@ -217,9 +217,9 @@ jobs:
             </document_template>
             
             <pr_template>
-            **Title**：Issue ${{ github.event.issue.number }} 技术设计
+            **Title**: Issue #${{ github.event.issue.number }} 技术设计
             
-            **Description**：
+            **Description**: 
             ## 关联 Issue
             closes #${{ github.event.issue.number }}
             

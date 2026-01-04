@@ -3,8 +3,6 @@ name: Step 1-2 AI 需求分析评审
 on:
   pull_request:
     types: [opened]
-    paths:
-      - 'docs/requirements/issue-*.md'
   issue_comment:
     types: [created]
 

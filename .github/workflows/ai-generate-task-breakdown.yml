@@ -2,7 +2,7 @@ name: Step 3-1 AI 任务拆分
 
 on:
   issues:
-    types: [opened, labeled]
+    types: [labeled]
 
 permissions:
   id-token: write
@@ -32,7 +32,7 @@ jobs:
 
             const mainBranch = 'main';
             const issueBranch = `feature/issue-${issueNumber}`;
-            const workBranch = `autotasks-issue-${issueNumber}`;
+            const workBranch = `auto/tasks-issue-${issueNumber}`;
 
             async function getRef(branch) {
               return github.rest.git.getRef({
@@ -77,12 +77,12 @@ jobs:
       - name: Checkout Work Branch
         uses: actions/checkout@v4
         with:
-          ref: autotasks-issue-${{ github.event.issue.number }}
+          ref: auto/tasks-issue-${{ github.event.issue.number }}
           fetch-depth: 0
 
       - name: Prepare Directory Structure
         run: |
-          mkdir -p docstasks
+          mkdir -p docs/tasks
 
       - name: Generate Task Breakdown
         id: generate_doc
@@ -192,14 +192,14 @@ jobs:
             </output_format>
                         
             <pr_template>
-            **Title**：Issue ${{ github.event.issue.number }} 技术设计
+            **Title**: Issue #${{ github.event.issue.number }} 任务拆分
             
-            **Description**：
+            **Description**: 
             ## 关联 Issue
             closes #${{ github.event.issue.number }}
             
             ## 任务总结
-            [简述本次技术设计的核心内容和主要结论]
+            [简述本次任务拆分的核心内容和主要结论]
             
             ## 文档变更
             - 新增/更新：`docs/tech-design/issue-${{ github.event.issue.number }}.md`

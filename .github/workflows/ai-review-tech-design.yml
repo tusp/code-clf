@@ -3,8 +3,6 @@ name: Step 2-2 AI 技术设计评审
 on:
   pull_request:
     types: [opened]
-    paths:
-      - 'docs/tech-design/issue-*.md'
   issue_comment:
     types: [created]
 

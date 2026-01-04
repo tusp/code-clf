@@ -219,6 +219,7 @@ jobs:
             **Step 5: Write and Commit**
             1. Use Write tool to write the revised technical design document to: `docs/tech-design/issue-${{ steps.pr_details.outputs.issue_number }}.md`
             2. Use git tool to commit this revision using the commit message format below
+            3. Use the `git` tool to push your changes
             </workflow>
             
             <output_format>
@@ -239,6 +240,5 @@ jobs:
             </examples>
           claude_args: |
             --model "claude-opus-4-5-20251101"
-            --system-prompt "You are a bilingual senior solution & software architect focused on actionable architecture guidance."
             --allowedTools "Read,Write,Edit,Bash(git:*),Bash(gh:*)"
 
