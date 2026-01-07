@@ -129,7 +129,7 @@ jobs:
             const prNumber = parseInt(process.env.PR_NUMBER || '', 10);
 
             if (!prNumber) {
-              core.warning('无法确定 PR 编号，架构评审将跳过。');
+              core.warning('无法确定 PR 编号，技术设计评审将跳过。');
               core.setOutput('issue_number', '');
               core.setOutput('should_run', 'false');
               core.setOutput('reason', '缺少 PR 编号');
@@ -169,7 +169,7 @@ jobs:
             }
 
             if (!issueNumber) {
-              core.warning('未能从 PR 信息推断关联 Issue 编号，架构评审将跳过。');
+              core.warning('未能从 PR 信息推断关联 Issue 编号，技术设计评审将跳过。');
               core.setOutput('issue_number', '');
               core.setOutput('should_run', 'false');
               core.setOutput('reason', '未找到关联 Issue 编号');
@@ -200,13 +200,13 @@ jobs:
             core.setOutput('issue_number', issueNumberInt.toString());
 
             if (!hasExpectedLabel) {
-              core.warning(`Issue #${issueNumberInt} 当前标签 [${labels.join(', ')}] 不包含阶段标签 "${expectedLabel}"，架构评审已跳过。`);
+              core.warning(`Issue #${issueNumberInt} 当前标签 [${labels.join(', ')}] 不包含阶段标签 "${expectedLabel}"，技术设计评审已跳过。`);
               core.setOutput('should_run', 'false');
               core.setOutput('reason', `Issue 缺少阶段标签 ${expectedLabel}`);
               return;
             }
 
-            core.info(`Issue #${issueNumberInt} 已包含阶段标签 "${expectedLabel}"，继续执行架构评审。`);
+            core.info(`Issue #${issueNumberInt} 已包含阶段标签 "${expectedLabel}"，继续执行技术设计评审。`);
             core.setOutput('should_run', 'true');
             core.setOutput('reason', '');
 

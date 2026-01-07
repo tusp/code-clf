@@ -63,7 +63,7 @@ jobs:
             }
 
             if (!issueNumber) {
-              core.warning('未能从 PR 信息推断关联 Issue 编号，架构修订将跳过。');
+              core.warning('未能从 PR 信息推断关联 Issue 编号，技术设计修订将跳过。');
               core.setOutput('issue_number', '');
               core.setOutput('should_run', 'false');
               core.setOutput('reason', '未找到关联 Issue 编号');
@@ -94,13 +94,13 @@ jobs:
             core.setOutput('issue_number', issueNumberInt.toString());
 
             if (!hasExpectedLabel) {
-              core.warning(`Issue #${issueNumberInt} 当前标签 [${labels.join(', ')}] 不包含阶段标签 "${expectedLabel}"，架构修订已跳过。`);
+              core.warning(`Issue #${issueNumberInt} 当前标签 [${labels.join(', ')}] 不包含阶段标签 "${expectedLabel}"，技术设计修订已跳过。`);
               core.setOutput('should_run', 'false');
               core.setOutput('reason', `Issue 缺少阶段标签 ${expectedLabel}`);
               return;
             }
 
-            core.info(`Issue #${issueNumberInt} 已包含阶段标签 "${expectedLabel}"，继续执行架构修订。`);
+            core.info(`Issue #${issueNumberInt} 已包含阶段标签 "${expectedLabel}"，继续执行技术设计修订。`);
             core.setOutput('should_run', 'true');
             core.setOutput('reason', '');
 
@@ -155,6 +155,7 @@ jobs:
                 "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": 1
               }
             }
+          track_progress: true
           prompt: |
             <role>
             You are a senior technical architect specializing in writing and revising technical design documents. You possess the following capabilities:
@@ -220,6 +221,9 @@ jobs:
             1. Use Write tool to write the revised technical design document to: `docs/tech-design/issue-${{ steps.pr_details.outputs.issue_number }}.md`
             2. Use git tool to commit this revision using the commit message format below
             3. Use the `git` tool to push your changes
+
+            **Step 6: Follow-up Communication**
+            1. If there are still questions pending clarification, use the gh tool to comment all questions pending clarification on the PR.
             </workflow>
             
             <output_format>

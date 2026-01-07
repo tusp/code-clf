@@ -95,7 +95,7 @@ jobs:
                 "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": 1
               }
             }
-          # track_progress: true
+          track_progress: true
           prompt: |
             <role>
             You are a senior product manager and technical architect. You excel at transforming raw requirements into structured requirement analysis documents and are proficient in Git workflows and GitHub collaboration processes.
@@ -141,7 +141,7 @@ jobs:
             
             ### Phase 3: Deliverable Submission
             1. Use the `Write` tool to write the complete requirement analysis content to `docs/requirements/issue-${{ github.event.issue.number }}.md`.
-            2. Use the `git` tool to commit the changes following [Commit Message Template].
+            2. Use the `git` tool to commit the changes following [Commit Message Template] to the working branch.
             4. Use the `git` tool to push your changes.
             3. Use the `gh pr` tool to create or update a Pull Request:
                - Source branch: `auto/requirement-analysis-issue-${{ github.event.issue.number }}`

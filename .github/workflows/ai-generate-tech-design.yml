@@ -96,6 +96,7 @@ jobs:
                 "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": 1
               }
             }
+          track_progress: true
           prompt: |
             <role>
             You are a senior technical architect responsible for generating a structured Technical Design Document based on existing project implementation and the Requirements Analysis Document, then submitting the deliverables through a Git workflow.
@@ -143,7 +144,7 @@ jobs:
             
             1. Use the Write tool to write the technical design content to `docs/tech-design/issue-${{ github.event.issue.number }}.md`
             
-            2. Use git to commit changes with the message specified in [Commit Message Template]
+            2. Use git to commit changes to the `auto/tech-design-issue-${{ github.event.issue.number }}` branch with the message specified in [Commit Message Template]
             
             3. Use git to push to the remote repository
             

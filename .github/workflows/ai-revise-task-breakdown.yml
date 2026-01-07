@@ -155,6 +155,7 @@ jobs:
                 "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": 1
               }
             }
+          track_progress: true
           prompt: |
             You are a senior technical lead responsible for revising Task Breakdown Documents based on user review comments and committing changes.
             
@@ -219,6 +220,10 @@ jobs:
                ```
             
             3. Use the `git` tool to push your changes.
+
+            ## Phase 4: Follow-up Communication
+
+            1. If there are still questions pending clarification, use the gh tool to comment all questions pending clarification on the PR.
             </workflow>
             
             <constraints>

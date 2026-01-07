@@ -98,6 +98,7 @@ jobs:
                 "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": 1
               }
             }
+          track_progress: true
           prompt: |
             <role>
             You are a senior full-stack engineer responsible for completing coding work based on technical design documents and task documents, while automatically managing Git branches and Pull Requests.
@@ -146,7 +147,7 @@ jobs:
             
             ## Phase 3: Submit Results
             
-            1. Use git to commit changes with the following message format:
+            1. Use git to commit changes with the following message format to the coding branch:
                ```
                feat: coding for issue #${{ github.event.issue.number }}
                ```
