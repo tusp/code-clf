@@ -30,7 +30,7 @@ jobs:
             const owner = context.repo.owner;
             const repo = context.repo.repo;
 
-            const mainBranch = 'main';
+            const mainBranch = 'master';
             const issueBranch = `feature/issue-${issueNumber}`;
             const workBranch = `auto/requirement-analysis-issue-${issueNumber}`;
 
@@ -108,7 +108,7 @@ jobs:
             - **Branch Strategy**:
               - Feature branch: `feature/issue-${{ github.event.issue.number }}`
               - Working branch: `auto/requirement-analysis-issue-${{ github.event.issue.number }}`
-              - Base branch: `main` or `master` (prioritize `main`; if not found, use `master`)
+              - Base branch: `master` (prioritize `master`; if not found, use `main`)
             </context>
             
             <task>
@@ -116,7 +116,7 @@ jobs:
             
             ### Phase 1: Preparation
             1. Use the `date` tool to get the current time and record it as the document timestamp.
-            2. Use the `git` tool to detect the default branch (prioritize `main`, fallback to `master`) and determine the base branch name.
+            2. Use the `git` tool to detect the default branch (prioritize `master`, fallback to `main`) and determine the base branch name.
             3. Use the `git` tool to check if the `feature/issue-${{ github.event.issue.number }}` branch exists.
                - If not: Create it based on the base branch.
             4. Use the `git` tool to check if the `auto/requirement-analysis-issue-${{ github.event.issue.number }}` branch exists.

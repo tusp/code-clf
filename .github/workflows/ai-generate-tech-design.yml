@@ -30,7 +30,7 @@ jobs:
             const owner = context.repo.owner;
             const repo = context.repo.repo;
 
-            const mainBranch = 'main';
+            const mainBranch = 'master';
             const issueBranch = `feature/issue-${issueNumber}`;
             const workBranch = `auto/tech-design-issue-${issueNumber}`;
 
