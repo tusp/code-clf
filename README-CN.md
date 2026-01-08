@@ -30,67 +30,7 @@
 
 ## 快速开始
 
-### 先决条件
-
-使用该模板前，你需要：
-
-1. 具备可创建仓库的 Github 账号
-2. AI 服务的 API Key：
-   - **Anthropic API Key** - 用于 Claude Code 智能体 (内部可联系 AI 网关负责人获取)
-   - **OpenAI API Key** - 用于 Codex 代码审查 (内部可联系 AI 网关负责人获取)
-   - **Google Gemini API Key** - 用于 Gemini CLI 代码审查 (内部可联系 AI 网关负责人获取)
-3. **AI Proxy Gateway URL** - 统一代理 Claude、Codex 与 Gemini 流量（内部可联系 AI 网关负责人获取）
-
-### 安装步骤
-
-#### 1. 基于模板创建仓库
-
-点击仓库顶部的 “Use this template” 按钮，或使用命令：
-
-```bash
-gh repo create my-ai-project --template AICT-PoC/ai-coding-repo-template --internal
-cd my-ai-project
-```
-
-#### 2. 配置 Secrets
-
-进入仓库设置添加以下 Secrets：
-
-路径：**Settings -> Secrets and variables -> Actions -> New repository secret**
-
-必需：
-
-- `ANTHROPIC_API_KEY` - 你的 Anthropic Key
-- `OPENAI_API_KEY` - 你的 OpenAI Key
-- `GEMINI_API_KEY` - 你的 Vertex AI Key
-- `CODEX_MODEL` - 用于产出评审的 OpenAI 模型（内部可联系 AI 网关负责人获取）
-- `AI_PROXY_GATEWAY_URL` - 提供给 Claude Code、Codex 与 Gemini CLI 使用的代理网关地址
-- `PAT_TOKEN` - 具有指定仓库 issue 和 pull request 读写权限的 Personal Access Token
-  - `Resource owner` 需要选择对应组织
-  - `Repository access` 尽量仅选择需要的仓库（出于安全考量）
-  - [点击前往创建](https://github.com/settings/personal-access-tokens/new)
-
-#### 3. 配置变量
-
-路径：**Settings -> Secrets and variables -> Actions -> Variables**
-
-- `BOT_NAME` - 用于评审及修订的机器人名称
-- `GEMINI_MODEL` - Gemini 审查模型 ID（例如 `gemini-3-pro-preview`）
-
-#### 4. 添加 Runner 可访问权限
-
-需要找组织管理员添加指定 Runner 访问仓库的权限（因 Runner 资源需付费，故此处不放开全部访问权限）
-
-#### 5. 安装 Claude Github APP
-
-安装 Claude Github App 以便 Claude Code 有权限进行提交
-
-- `Repository access` 尽量仅选择需要的仓库（出于安全考量）
-- [点击前往安装](https://github.com/apps/claude/installations/new)
-
-### 使用流程
-
-#### 1. 创建你的第一个 AI 驱动 Issue
+### 1. 创建你的第一个 AI 驱动 Issue
 
 1. 打开仓库的 **Issues** 标签页
 2. 点击 **New Issue**
@@ -102,7 +42,7 @@ cd my-ai-project
    - 补充说明（选填） - 原型、参考资料等
 5. 创建 Issue
 
-#### 2. 触发 AI 工作流（进入阶段 1：需求分析）
+### 2. 触发 AI 工作流（进入阶段 1：需求分析）
 
 通过 GitHub UI 给 Issue 添加 `ai-analysis` 标签，或使用命令：
 
@@ -110,7 +50,7 @@ cd my-ai-project
 gh issue edit <issue-number> --add-label "ai-analysis"
 ```
 
-#### 3. 自动化过程
+### 3. 自动化过程
 
 添加标签后，AI 代理将自动：
 
@@ -120,7 +60,7 @@ gh issue edit <issue-number> --add-label "ai-analysis"
 - 执行 AI 评审（以评论形式输出）
 - 根据评审意见触发修订
 
-#### 4. 迭代与人工协作
+### 4. 迭代与人工协作
 
 当某阶段的“生成”工作流完成后，会产生一个指向 `feature/issue-<number>` 的自动生成 PR（包含对应文档路径，如 `docs/tech-design/issue-<number>.md`）。你可以：
 
@@ -136,7 +76,7 @@ gh issue edit <issue-number> --add-label "ai-analysis"
 @[BOT_NAME] 单元测试缺少失败场景，请补充并修复。
 ```
 
-#### 5. 阶段推进与标签流转
+### 5. 阶段推进与标签流转
 
 后续阶段（技术设计 -> 任务分解 -> 代码实现）通常由标签自动流转触发：
 
@@ -220,7 +160,7 @@ gh issue edit <issue-number> --add-label "ai-analysis"
 采用结构化分支模式：
 
 ```plaintext
-main (生产)
+master (生产)
   ├─ feature/ai-init-<number> (AI 初始化分支，可选)
   └─ feature/issue-<number> (Issue 功能分支)
        ├─ auto/requirement-analysis-issue-<number>
@@ -229,12 +169,12 @@ main (生产)
        └─ auto/coding-issue-<number>
 ```
 
-- **main** - 生产分支
+- **master** - 生产分支
 - **feature/ai-init-N** - AI 初始化分支（初始化工作流自动创建）
 - **feature/issue-N** - 每个 Issue 的功能分支（自动创建）
 - **auto/*-issue-N** - 每个阶段的工作分支（自动创建）
 
-所有自动生成的 PR 都以对应 `feature/issue-N` 分支为目标，待全部阶段完成后再合并到 `main`。
+所有自动生成的 PR 都以对应 `feature/issue-N` 分支为目标，待全部阶段完成后再合并到 `master`。
 
 ## 文档结构
 
@@ -249,6 +189,66 @@ docs/
 ```
 
 命名格式统一为：`issue-<number>.md`
+
+## 配置手册
+
+### 先决条件
+
+使用该模板前，你需要：
+
+1. 具备可创建仓库的 Github 账号
+2. AI 服务的 API Key：
+   - **Anthropic API Key** - 用于 Claude Code 智能体 (内部可联系 AI 网关负责人获取)
+   - **OpenAI API Key** - 用于 Codex 代码审查 (内部可联系 AI 网关负责人获取)
+   - **Google Gemini API Key** - 用于 Gemini CLI 代码审查 (内部可联系 AI 网关负责人获取)
+3. **AI Proxy Gateway URL** - 统一代理 Claude、Codex 与 Gemini 流量（内部可联系 AI 网关负责人获取）
+
+### 安装步骤
+
+#### 1. 基于模板创建仓库
+
+点击仓库顶部的 “Use this template” 按钮，或使用命令：
+
+```bash
+gh repo create my-ai-project --template AICT-PoC/ai-coding-repo-template --internal
+cd my-ai-project
+```
+
+#### 2. 配置 Secrets
+
+进入仓库设置添加以下 Secrets：
+
+路径：**Settings -> Secrets and variables -> Actions -> New repository secret**
+
+必需：
+
+- `ANTHROPIC_API_KEY` - 你的 Anthropic Key
+- `OPENAI_API_KEY` - 你的 OpenAI Key
+- `GEMINI_API_KEY` - 你的 Vertex AI Key
+- `CODEX_MODEL` - 用于产出评审的 OpenAI 模型（内部可联系 AI 网关负责人获取）
+- `AI_PROXY_GATEWAY_URL` - 提供给 Claude Code、Codex 与 Gemini CLI 使用的代理网关地址
+- `PAT_TOKEN` - 具有指定仓库 issue 和 pull request 读写权限的 Personal Access Token
+  - `Resource owner` 需要选择对应组织
+  - `Repository access` 尽量仅选择需要的仓库（出于安全考量）
+  - [点击前往创建](https://github.com/settings/personal-access-tokens/new)
+
+#### 3. 配置变量
+
+路径：**Settings -> Secrets and variables -> Actions -> Variables**
+
+- `BOT_NAME` - 用于评审及修订的机器人名称
+- `GEMINI_MODEL` - Gemini 审查模型 ID（例如 `gemini-3-pro-preview`）
+
+#### 4. 添加 Runner 可访问权限
+
+需要找组织管理员添加指定 Runner 访问仓库的权限（因 Runner 资源需付费，故此处不放开全部访问权限）
+
+#### 5. 安装 Claude Github APP
+
+安装 Claude Github App 以便 Claude Code 有权限进行提交
+
+- `Repository access` 尽量仅选择需要的仓库（出于安全考量）
+- [点击前往安装](https://github.com/apps/claude/installations/new)
 
 ## 支持
 

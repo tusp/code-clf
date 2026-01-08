@@ -30,65 +30,7 @@ All phases are orchestrated through GitHub Actions, including automatic branch m
 
 ## Getting Started
 
-### Prerequisites
-
-Before using this template you need:
-
-1. A GitHub account with permission to create repositories
-2. API Keys for AI services:
-   - **Anthropic API Key** – For Claude AI agents (internal users: contact AI gateway owner)
-   - **OpenAI API Key** – For Codex code reviewer (internal users: contact AI gateway owner)
-   - **Google Gemini API Key** – For Gemini CLI reviewer (internal users: contact AI gateway owner)
-3. **AI Proxy Gateway URL** to route Anthropic, Codex, and Gemini traffic (internal users: use the shared AI gateway)
-
-### Setup Steps
-
-#### 1. Create a Repository from the Template
-
-Click “Use this template” at the top of the repository, or run:
-
-```bash
-gh repo create my-ai-project --template AICT-PoC/ai-coding-repo-template --internal
-cd my-ai-project
-```
-
-#### 2. Configure Secrets
-
-Path: **Settings -> Secrets and variables -> Actions -> New repository secret**
-
-Required:
-
-- `ANTHROPIC_API_KEY` – Your Anthropic Key
-- `OPENAI_API_KEY` – Your OpenAI Key
-- `GEMINI_API_KEY` – Your Vertex AI Key
-- `CODEX_MODEL` – OpenAI model used for generating review feedback (obtain internally if needed)
-- `AI_PROXY_GATEWAY_URL` – Base URL for the AI proxy gateway used by Claude Code, Codex, and Gemini CLI
-- `PAT_TOKEN` – Personal Access Token with Issue & Pull Request read/write permissions
-  - `Resource owner` should be set to the corresponding organization
-  - `Repository access` should be limited to the required repositories (for security reasons)
-  - [Create one here](https://github.com/settings/personal-access-tokens/new)
-
-#### 3. Configure Variables
-
-Path: **Settings -> Secrets and variables -> Actions -> Variables**
-
-- `BOT_NAME` – Name of the review and revision bot
-- `GEMINI_MODEL` – Gemini reviewer model ID (e.g. `gemini-3-pro-preview`)
-
-#### 4. Add Runner Access Permissions
-
-Contact the organization administrator to grant the designated Runner access to your repository (Runner resources require payment, so access is not open to all by default).
-
-#### 5. Install Claude GitHub App
-
-Install the Claude GitHub App so that Claude Code has permissions to make commits.
-
-- `Repository access` should be limited to the required repositories (for security reasons)
-- [Install here](https://github.com/apps/claude/installations/new)
-
-### Usage Flow
-
-#### 1. Create Your First AI-Driven Issue
+### 1. Create Your First AI-Driven Issue
 
 1. Open the repository **Issues** tab
 2. Click **New Issue**
@@ -100,7 +42,7 @@ Install the Claude GitHub App so that Claude Code has permissions to make commit
    - 补充说明 (Additional Notes, optional) – Prototypes, references, etc.
 5. Create the issue
 
-#### 2. Trigger Stage 1 (Requirement Analysis)
+### 2. Trigger Stage 1 (Requirement Analysis)
 
 Add the `ai-analysis` label via the UI or CLI:
 
@@ -108,7 +50,7 @@ Add the `ai-analysis` label via the UI or CLI:
 gh issue edit <issue-number> --add-label "ai-analysis"
 ```
 
-#### 3. Automated Actions
+### 3. Automated Actions
 
 Once the label is applied, AI agents will:
 
@@ -118,7 +60,7 @@ Once the label is applied, AI agents will:
 - Perform AI review (as PR comments)
 - Trigger automated revisions based on feedback
 
-#### 4. Human Collaboration & Iteration
+### 4. Human Collaboration & Iteration
 
 Each completed "generation" workflow produces a PR targeting `feature/issue-<number>` that includes the generated doc (e.g. `docs/tech-design/issue-<number>.md`). You can:
 
@@ -134,7 +76,7 @@ Each completed "generation" workflow produces a PR targeting `feature/issue-<num
 @[BOT_NAME] Review Comments
 ```
 
-#### 5. Phase Advancement via Labels
+### 5. Phase Advancement via Labels
 
 Subsequent phases (Technical Design → Task Breakdown → Coding Implementation) typically proceed automatically:
 
@@ -218,7 +160,7 @@ The template includes 4 primary phases plus an optional initialization step; eac
 Structured branching pattern:
 
 ```plaintext
-main (production)
+master (production)
   ├─ feature/ai-init-<number> (AI initialization branch, optional)
   └─ feature/issue-<number> (Issue feature branch)
        ├─ auto/requirement-analysis-issue-<number>
@@ -227,12 +169,12 @@ main (production)
        └─ auto/coding-issue-<number>
 ```
 
-- **main** – Production branch
+- **master** – Production branch
 - **feature/ai-init-N** – AI initialization branch (auto-created for init workflow)
 - **feature/issue-N** – Issue-specific feature branch (auto-created)
 - **auto/*-issue-N** – Per-phase working branches (auto-created)
 
-All auto-generated PRs target `feature/issue-N`. Once all phases finish, merge into `main`.
+All auto-generated PRs target `feature/issue-N`. Once all phases finish, merge into `master`.
 
 ## Documentation Structure
 
@@ -247,6 +189,64 @@ docs/
 ```
 
 Naming convention: `issue-<number>.md`
+
+## Setup Guide
+
+### Prerequisites
+
+Before using this template you need:
+
+1. A GitHub account with permission to create repositories
+2. API Keys for AI services:
+   - **Anthropic API Key** – For Claude AI agents (internal users: contact AI gateway owner)
+   - **OpenAI API Key** – For Codex code reviewer (internal users: contact AI gateway owner)
+   - **Google Gemini API Key** – For Gemini CLI reviewer (internal users: contact AI gateway owner)
+3. **AI Proxy Gateway URL** to route Anthropic, Codex, and Gemini traffic (internal users: use the shared AI gateway)
+
+### Setup Steps
+
+#### 1. Create a Repository from the Template
+
+Click “Use this template” at the top of the repository, or run:
+
+```bash
+gh repo create my-ai-project --template AICT-PoC/ai-coding-repo-template --internal
+cd my-ai-project
+```
+
+#### 2. Configure Secrets
+
+Path: **Settings -> Secrets and variables -> Actions -> New repository secret**
+
+Required:
+
+- `ANTHROPIC_API_KEY` – Your Anthropic Key
+- `OPENAI_API_KEY` – Your OpenAI Key
+- `GEMINI_API_KEY` – Your Vertex AI Key
+- `CODEX_MODEL` – OpenAI model used for generating review feedback (obtain internally if needed)
+- `AI_PROXY_GATEWAY_URL` – Base URL for the AI proxy gateway used by Claude Code, Codex, and Gemini CLI
+- `PAT_TOKEN` – Personal Access Token with Issue & Pull Request read/write permissions
+  - `Resource owner` should be set to the corresponding organization
+  - `Repository access` should be limited to the required repositories (for security reasons)
+  - [Create one here](https://github.com/settings/personal-access-tokens/new)
+
+#### 3. Configure Variables
+
+Path: **Settings -> Secrets and variables -> Actions -> Variables**
+
+- `BOT_NAME` – Name of the review and revision bot
+- `GEMINI_MODEL` – Gemini reviewer model ID (e.g. `gemini-3-pro-preview`)
+
+#### 4. Add Runner Access Permissions
+
+Contact the organization administrator to grant the designated Runner access to your repository (Runner resources require payment, so access is not open to all by default).
+
+#### 5. Install Claude GitHub App
+
+Install the Claude GitHub App so that Claude Code has permissions to make commits.
+
+- `Repository access` should be limited to the required repositories (for security reasons)
+- [Install here](https://github.com/apps/claude/installations/new)
 
 ## Support
 
