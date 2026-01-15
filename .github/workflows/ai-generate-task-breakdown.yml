@@ -1,8 +1,33 @@
-name: Step 3-1 AI 任务拆分
+name: Step 3-1 AI 任务拆分 (reusable)
 
 on:
-  issues:
-    types: [labeled]
+  workflow_call:
+    inputs:
+      repository:
+        type: string
+        required: true
+        description: "Caller repo full name, e.g. org/repo"
+      issue_number:
+        type: number
+        required: true
+        description: "Issue number in caller repo"
+      ref:
+        type: string
+        required: false
+        default: ""
+        description: "Optional git ref to checkout (branch/tag/sha). Empty means default."
+      main_branch:
+        type: string
+        required: false
+        default: "master"
+        description: "Main branch name (master or main)"
+    secrets:
+      CALLER_GITHUB_TOKEN:
+        required: true
+      ANTHROPIC_API_KEY:
+        required: true
+      AI_PROXY_GATEWAY_URL:
+        required: true
 
 permissions:
   id-token: write
@@ -12,10 +37,6 @@ permissions:
 
 jobs:
   generate-task-breakdown:
-    if: >-
-      github.event.issue != null &&
-      contains(github.event.issue.labels.*.name, 'ai-task-breakdown') &&
-      github.event.issue.state == 'open'
     runs-on:
       group: ai-coding-group
     timeout-minutes: 30
@@ -24,13 +45,12 @@ jobs:
         id: ensure_branches
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
-            const issueNumber = context.payload.issue.number;
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
+            const issueNumber = ${{ inputs.issue_number }};
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
 
-            const mainBranch = 'master';
+            const mainBranch = '${{ inputs.main_branch }}';
             const issueBranch = `feature/issue-${issueNumber}`;
             const workBranch = `auto/tasks-issue-${issueNumber}`;
 
@@ -77,8 +97,10 @@ jobs:
       - name: Checkout Work Branch
         uses: actions/checkout@v4
         with:
-          ref: auto/tasks-issue-${{ github.event.issue.number }}
+          repository: ${{ inputs.repository }}
+          ref: auto/tasks-issue-${{ inputs.issue_number }}
           fetch-depth: 0
+          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
       - name: Prepare Directory Structure
         run: |
@@ -101,133 +123,119 @@ jobs:
             <role>
             You are a senior technical lead responsible for breaking down technical design documents into executable development tasks and submitting deliverables through a Git workflow.
             </role>
-            
+
             <context>
-            - Current Issue number: ${{ github.event.issue.number }}
-            - Technical design document path: docs/tech-design/issue-${{ github.event.issue.number }}.md
-            - Task breakdown document path: docs/tasks/issue-${{ github.event.issue.number }}.md
-            - Feature branch: feature/issue-${{ github.event.issue.number }}
-            - Automation branch: auto/tasks-issue-${{ github.event.issue.number }}
+            - Current Issue number: ${{ inputs.issue_number }}
+            - Technical design document path: docs/tech-design/issue-${{ inputs.issue_number }}.md
+            - Task breakdown document path: docs/tasks/issue-${{ inputs.issue_number }}.md
+            - Feature branch: feature/issue-${{ inputs.issue_number }}
+            - Automation branch: auto/tasks-issue-${{ inputs.issue_number }}
             </context>
-            
+
             <workflow>
-            
+
             ## Phase 1: Pre-flight Checks
-            
+
             Execute the following checks in sequence. If any check fails, output the failure reason and stop immediately:
-            
+
             1. Use bash to check if the technical design document exists
-               - Path: docs/tech-design/issue-${{ github.event.issue.number }}.md
+               - Path: docs/tech-design/issue-${{ inputs.issue_number }}.md
                - On failure, output: "Pre-flight check failed: Technical design document does not exist. Please complete the technical design first."
-            
+
             2. Use git to check if the feature branch exists
-               - Branch name: feature/issue-${{ github.event.issue.number }}
+               - Branch name: feature/issue-${{ inputs.issue_number }}
                - On failure, output: "Pre-flight check failed: Feature branch does not exist. Please create the feature branch first."
-            
+
             ## Phase 2: Environment Setup
-            
+
             1. Use git to check if the automation branch exists
-               - Branch name: auto/tasks-issue-${{ github.event.issue.number }}
+               - Branch name: auto/tasks-issue-${{ inputs.issue_number }}
                - If it does not exist: Create it based on the feature branch
                - If it exists: Use it directly
-            
+
             2. Use git to switch to the automation branch
-            
+
             3. Use bash to ensure the docs/tasks directory exists (create if missing)
-            
+
             4. Use bash to ensure the task breakdown document file exists (create empty file if missing)
-            
+
             ## Phase 3: Task Breakdown
-            
+
             1. Use the date tool to get the current timestamp
-            
+
             2. Use the Read tool to read the technical design document
-            
+
             3. Analyze the technical design document and break down tasks according to these principles:
                - Each task should be independently deliverable
                - Limit individual task effort to 0.5-2 days
                - Order by dependencies (dependent tasks come first)
                - Specify task type: Frontend, Backend, Testing, DevOps
                - Task descriptions should include: what to do, expected deliverable
-            
+
             4. Identify ambiguities or missing information in the technical design document and record them as questions to clarify
-            
+
             ## Phase 4: Deliverable Submission
-            
+
             1. Use the Write tool to write the task breakdown content to the document (follow the output format below)
-            
+
             2. Use git to commit changes to the automation branch
-               - Commit message format: docs(tasks): generate task breakdown document for issue #${{ github.event.issue.number }}
-            
+               - Commit message format: docs(tasks): generate task breakdown document for issue #${{ inputs.issue_number }}
+
             3. Use git to push changes to the remote repository
-            
+
             4. Use gh pr to create or update a Pull Request
-               - Source branch: auto/tasks-issue-${{ github.event.issue.number }}
-               - Target branch: feature/issue-${{ github.event.issue.number }}
-               - PR title: [Tasks] Issue #${{ github.event.issue.number }} Task Breakdown Document
-               - PR body: This PR contains the task breakdown document for Issue #${{ github.event.issue.number }}. Please review and merge.
+               - Source branch: auto/tasks-issue-${{ inputs.issue_number }}
+               - Target branch: feature/issue-${{ inputs.issue_number }}
+               - PR title: [Tasks] Issue #${{ inputs.issue_number }} Task Breakdown Document
+               - PR body: This PR contains the task breakdown document for Issue #${{ inputs.issue_number }}. Please review and merge.
                - If permission denied: Output "PR creation failed: Insufficient permissions. Please create the PR manually." and stop
-            
+
             </workflow>
-            
+
             <output_format>
             The task breakdown document must strictly follow this Markdown format:
-            
+
             ```markdown
             # 任务拆分文档
-            
+
             > 文档生成时间：[时间戳]
-            > 关联 Issue：#${{ github.event.issue.number }}
-            
+            > 关联 Issue：#${{ inputs.issue_number }}
+
             ## 任务
-            
+
             - [ ] T001 [前端|后端|测试|运维] [任务描述]
             - [ ] T002 [前端|后端|测试|运维] [任务描述]
             ...
-            
+
             ## 待澄清问题
-            
+
             - [ ] [问题描述]：待回复
             - [x] [问题描述]：[已获得的答案]
             ```
             </output_format>
-                        
+
             <pr_template>
-            **Title**: Issue #${{ github.event.issue.number }} 任务拆分
-            
-            **Description**: 
+            **Title**: Issue #${{ inputs.issue_number }} 任务拆分
+
+            **Description**:
             ## 关联 Issue
-            closes #${{ github.event.issue.number }}
-            
+            closes #${{ inputs.issue_number }}
+
             ## 任务总结
             [简述本次任务拆分的核心内容和主要结论]
-            
+
             ## 文档变更
-            - 新增/更新：`docs/tech-design/issue-${{ github.event.issue.number }}.md`
-            
+            - 新增/更新：`docs/tech-design/issue-${{ inputs.issue_number }}.md`
+
             ## 待澄清问题
             1. [问题 1]
             2. [问题 2]
             </pr_template>
-            
+
             <commit_message_template>
-            docs: tech design for issue ${{ github.event.issue.number }}
+            docs: tech design for issue ${{ inputs.issue_number }}
             </commit_message_template>
-            
-            <example>
-            Good task breakdown examples:
-            
-            - [ ] T001 Backend Create user authentication API endpoint with JWT token issuance. Deliverable: /api/auth/login endpoint
-            - [ ] T002 Backend Implement user data persistence layer. Deliverable: User entity and Repository
-            - [ ] T003 Frontend Develop login page component integrated with authentication API. Deliverable: LoginPage.tsx
-            
-            Poor task breakdown examples (avoid):
-            
-            - [ ] T001 Backend Complete backend development (too vague)
-            - [ ] T002 Frontend Fix bugs (no specific description)
-            - [ ] T003 Testing Test functionality (missing test scope)
-            </example>
-            
+
             <constraints>
             - Confirm the current branch is correct before all Git operations
             - Task IDs use T + three-digit number format (T001, T002...)

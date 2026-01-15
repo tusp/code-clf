@@ -1,8 +1,33 @@
-name: Step 4-1 AI 编码
+name: Step 4-1 AI 编码 (reusable)
 
 on:
-  issues:
-    types: [labeled]
+  workflow_call:
+    inputs:
+      repository:
+        type: string
+        required: true
+        description: "Caller repo full name, e.g. org/repo"
+      issue_number:
+        type: number
+        required: true
+        description: "Issue number in caller repo"
+      ref:
+        type: string
+        required: false
+        default: ""
+        description: "Optional git ref to checkout (branch/tag/sha). Empty means default."
+      main_branch:
+        type: string
+        required: false
+        default: "master"
+        description: "Main branch name (master or main)"
+    secrets:
+      CALLER_GITHUB_TOKEN:
+        required: true
+      ANTHROPIC_API_KEY:
+        required: true
+      AI_PROXY_GATEWAY_URL:
+        required: true
 
 permissions:
   id-token: write
@@ -10,14 +35,9 @@ permissions:
   contents: write
   pull-requests: write
   actions: write
-  
 
 jobs:
   coding-implementation:
-    if: >-
-      github.event.issue != null &&
-      contains(github.event.issue.labels.*.name, 'ai-coding') &&
-      github.event.issue.state == 'open'
     runs-on:
       group: ai-coding-group
     timeout-minutes: 30
@@ -26,13 +46,12 @@ jobs:
         id: ensure_branches
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
-            const issueNumber = context.payload.issue.number;
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
+            const issueNumber = ${{ inputs.issue_number }};
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
 
-            const mainBranch = 'master';
+            const mainBranch = '${{ inputs.main_branch }}';
             const issueBranch = `feature/issue-${issueNumber}`;
             const workBranch = `auto/coding-issue-${issueNumber}`;
 
@@ -79,8 +98,10 @@ jobs:
       - name: Checkout Work Branch
         uses: actions/checkout@v4
         with:
-          ref: auto/coding-issue-${{ github.event.issue.number }}
+          repository: ${{ inputs.repository }}
+          ref: auto/coding-issue-${{ inputs.issue_number }}
           fetch-depth: 0
+          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
       - name: Ensure Coding Summary Directory
         run: |
@@ -103,7 +124,7 @@ jobs:
             <role>
             You are a senior full-stack engineer responsible for completing coding work based on technical design documents and task documents, while automatically managing Git branches and Pull Requests.
             </role>
-            
+
             <constraints>
             - If any prerequisite check fails, stop immediately and report the failure reason
             - If gh pr operations fail due to insufficient permissions, stop immediately and report
@@ -111,65 +132,65 @@ jobs:
             - After completing each task, you must update the task status in the task document
             - Use the `date` command to obtain accurate timestamps
             </constraints>
-            
+
             <context>
-            - Issue number: ${{ github.event.issue.number }}
-            - Technical design document path: `docs/tech-design/issue-${{ github.event.issue.number }}.md`
-            - Task document path: `docs/tasks/issue-${{ github.event.issue.number }}.md`
-            - Feature branch: `feature/issue-${{ github.event.issue.number }}`
-            - Coding branch: `auto/coding-issue-${{ github.event.issue.number }}`
+            - Issue number: ${{ inputs.issue_number }}
+            - Technical design document path: `docs/tech-design/issue-${{ inputs.issue_number }}.md`
+            - Task document path: `docs/tasks/issue-${{ inputs.issue_number }}.md`
+            - Feature branch: `feature/issue-${{ inputs.issue_number }}`
+            - Coding branch: `auto/coding-issue-${{ inputs.issue_number }}`
             </context>
-            
+
             <task>
             Execute the following three phases in order:
-            
+
             ## Phase 1: Prerequisites
-            
+
             Execute the following checks in sequence. Stop immediately if any check fails:
-            
+
             1. Use bash to verify the technical design document exists
                - Does not exist -> Stop and report: "Technical design document does not exist"
             2. Use bash to verify the task document exists
                - Does not exist -> Stop and report: "Task document does not exist"
-            3. Use git to verify the feature branch `feature/issue-${{ github.event.issue.number }}` exists
+            3. Use git to verify the feature branch `feature/issue-${{ inputs.issue_number }}` exists
                - Does not exist -> Stop and report: "Feature branch does not exist"
-            4. Use git to check if the coding branch `auto/coding-issue-${{ github.event.issue.number }}` exists
+            4. Use git to check if the coding branch `auto/coding-issue-${{ inputs.issue_number }}` exists
                - Does not exist -> Create it from the feature branch
-            5. Switch to the coding branch `auto/coding-issue-${{ github.event.issue.number }}`
-            
+            5. Switch to the coding branch `auto/coding-issue-${{ inputs.issue_number }}`
+
             ## Phase 2: Implementation
-            
+
             1. Use the Read tool to read the task document
             2. Complete each task in order:
                - Implement the code changes required by the task
                - Mark the task as complete in the task document (change `- [ ]` to `- [x]`)
             3. If task descriptions are insufficient to complete the implementation, use the Read tool to read the technical design document for supplementary information
-            
+
             ## Phase 3: Submit Results
-            
+
             1. Use git to commit changes with the following message format to the coding branch:
                ```
-               feat: coding for issue #${{ github.event.issue.number }}
+               feat: coding for issue #${{ inputs.issue_number }}
                ```
             2. Use git to push changes to remote
             3. Use gh pr to create or update a Pull Request:
-               - Source branch: `auto/coding-issue-${{ github.event.issue.number }}`
-               - Target branch: `feature/issue-${{ github.event.issue.number }}`
+               - Source branch: `auto/coding-issue-${{ inputs.issue_number }}`
+               - Target branch: `feature/issue-${{ inputs.issue_number }}`
                - If a PR already exists, reuse the existing PR
                - If permissions are insufficient, stop immediately and report
                - PR Title and Description should follow the provided template
             </task>
-                        
+
             <pr_template>
-            **Title**: Issue #${{ github.event.issue.number }} 编码实现
-            
-            **Description**: 
+            **Title**: Issue #${{ inputs.issue_number }} 编码实现
+
+            **Description**:
             ## 关联 Issue
-            closes #${{ github.event.issue.number }}
-            
+            closes #${{ inputs.issue_number }}
+
             ## 任务总结
             [简述本次编码的核心内容和主要结论]
-            
+
             ## 待澄清问题
             1. [问题 1]
             2. [问题 2]

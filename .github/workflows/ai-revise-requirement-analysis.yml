@@ -1,23 +1,42 @@
-name: Step 1-3 AI 需求分析修订
-
-# This workflow revises requirement documents based on Codex review comments
-# Features execution limiting to prevent runaway automation (max 1 execution per PR)
-# Supports administrative overrides and provides execution status visibility
+name: Step 1-3 AI 需求分析修订 (reusable)
 
 on:
-  issue_comment:
-    types: [created]
+  workflow_call:
+    inputs:
+      repository:
+        type: string
+        required: true
+        description: "Caller repo full name, e.g. org/repo"
+      pr_number:
+        type: number
+        required: true
+        description: "Pull request number"
+      comment_body:
+        type: string
+        required: true
+        description: "Comment body with review feedback"
+      bot_name:
+        type: string
+        required: false
+        default: ""
+        description: "Bot name for command detection"
+    secrets:
+      CALLER_GITHUB_TOKEN:
+        required: true
+      ANTHROPIC_API_KEY:
+        required: true
+      AI_PROXY_GATEWAY_URL:
+        required: true
 
 permissions:
-  id-token: write      # 允许获取 OIDC token
-  actions: read        # 允许查询workflow运行历史
-  issues: write        # 允许读取 Issue 和评论
-  contents: write      # 允许推送修改后的文档
-  pull-requests: write # 允许评论 PR
+  id-token: write
+  actions: read
+  issues: write
+  contents: write
+  pull-requests: write
 
 jobs:
   claude-revise:
-    if: contains(github.event.comment.body, format('@{0}', vars.BOT_NAME)) && !contains(github.event.comment.body, '/review')
     runs-on:
       group: ai-coding-group
     steps:
@@ -27,11 +46,10 @@ jobs:
         env:
           EXPECTED_LABEL: ai-analysis
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
-            const prNumber = context.issue.number;
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
+            const prNumber = ${{ inputs.pr_number }};
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
             const expectedLabel = process.env.EXPECTED_LABEL;
 
             const { data: pr } = await github.rest.pulls.get({
@@ -112,26 +130,28 @@ jobs:
         if: steps.validate_stage.outputs.should_run == 'true'
         uses: actions/checkout@v4
         with:
+          repository: ${{ inputs.repository }}
           fetch-depth: 0
+          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
       - name: Get PR details
         id: pr_details
         if: steps.validate_stage.outputs.should_run == 'true'
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
             const pr = await github.rest.pulls.get({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.issue.number
+              owner,
+              repo,
+              pull_number: ${{ inputs.pr_number }}
             });
             core.setOutput('branch', pr.data.head.ref);
             core.setOutput('base_branch', pr.data.base.ref);
             core.setOutput('pr_title', pr.data.title);
             core.setOutput('pr_body', pr.data.body || '');
 
-            // 提取Issue编号
             const issueMatch = pr.data.title.match(/#(\d+)/);
             if (issueMatch) {
               core.setOutput('issue_number', issueMatch[1]);
@@ -165,28 +185,28 @@ jobs:
             <role>
             You are a senior product manager and technical architect responsible for revising requirements analysis documents based on user review feedback. You possess rigorous document revision skills and can accurately interpret review comments to make appropriate document adjustments.
             </role>
-            
+
             <task>
             Revise the Requirements Analysis Document based on the original requirement content, existing project implementation, and the latest user review feedback.
             </task>
-            
+
             <context>
             **User Review Feedback**
-            ${{ github.event.comment.body }}
-            
+            ${{ inputs.comment_body }}
+
             **Issue Number**
             ${{ steps.pr_details.outputs.issue_number }}
-            
+
             **Target Branch**
             auto/requirement-analysis-issue-${{ steps.pr_details.outputs.issue_number }}
-            
+
             **Document Path**
             docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md
             </context>
-            
+
             <workflow>
             Execute the following steps strictly in order. Complete each step before proceeding to the next.
-            
+
             ## Phase 1: Prerequisites
             1. Use the `date` tool to obtain the current accurate timestamp.
             2. Use the `git` tool to check if branch `auto/requirement-analysis-issue-${{ steps.pr_details.outputs.issue_number }}` exists.
@@ -194,14 +214,14 @@ jobs:
             3. Use the `git` tool to switch to that branch.
             4. Use a `bash` command to verify file `docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md` exists.
                - If not exists: Output error message and **STOP immediately**.
-            
+
             ## Phase 2: Document Revision
             1. Use `gh issue view ${{ steps.pr_details.outputs.issue_number }}` to retrieve the original requirement content.
                - If permission denied: Output error message and **STOP immediately**.
             2. Use the `Read` tool to read `docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md`.
             3. Analyze the review feedback and identify specific content requiring modification.
             4. Process each review comment according to <revision_principles> and revise the document accordingly.
-            
+
             ## Phase 3: Commit Changes
             1. Use the `Write` tool to save the revised content to `docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md`.
             2. Use `git add` and `git commit` to commit the revision with this message:
@@ -213,32 +233,32 @@ jobs:
             ## Phase 4: Follow-up Communication
             1. If there are still questions pending clarification, use the gh tool to comment all questions pending clarification on the PR.
             </workflow>
-            
+
             <revision_principles>
             **Mandatory Rules:**
             - Focus on business requirements, user needs, and acceptance criteria. Do NOT include technical implementation details (e.g., specific APIs, database schemas, code patterns, technology choices).
             - All modifications must have explicit justification (user review feedback or original requirements). Unsupported changes are prohibited.
             - Preserve the original document section structure; modify content only.
             - Maintain document completeness and internal consistency.
-            
+
             **How to Handle Review Feedback:**
             - Clear modification suggestions: Directly adopt and update the corresponding content.
             - Questions or concerns raised: Add clarification or supplementary explanation in the relevant section.
             - Newly identified items requiring confirmation: Add to the "Open Questions" section.
             - Ambiguous or contradictory feedback: Handle conservatively, prefer preserving original text, and record in "Open Questions" section.
             </revision_principles>
-            
+
             <examples>
             **Correct Revision Example:**
             Review feedback: "The user roles section is missing administrator permission descriptions"
             Revision action: Add specific administrator permission descriptions to the "User Roles" section.
-            
+
             **Incorrect Revision Example:**
             Review feedback: "The feature description is not detailed enough"
             Wrong action: Add extensive feature details not mentioned in the original requirements.
             Correct action: Only expand on content already present in the original requirements but insufficiently documented; record anything beyond scope in "Open Questions."
             </examples>
-            
+
             <constraints>
             - Do not delete existing valid content unless review feedback explicitly requests it.
             - Do not add new features or requirements not mentioned in either the original requirements or review feedback.
@@ -247,4 +267,3 @@ jobs:
           claude_args: |
             --model "claude-opus-4-5-20251101"
             --allowedTools "Read,Write,Edit,Bash(git:*),Bash(sed:*),Bash(gh pr:*),Bash(gh issue:*),Bash(date),Bash(test:*)"
-

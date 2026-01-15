@@ -1,8 +1,33 @@
-name: Step 2-1 AI 技术设计
+name: Step 2-1 AI 技术设计 (reusable)
 
 on:
-  issues:
-    types: [labeled]
+  workflow_call:
+    inputs:
+      repository:
+        type: string
+        required: true
+        description: "Caller repo full name, e.g. org/repo"
+      issue_number:
+        type: number
+        required: true
+        description: "Issue number in caller repo"
+      ref:
+        type: string
+        required: false
+        default: ""
+        description: "Optional git ref to checkout (branch/tag/sha). Empty means default."
+      main_branch:
+        type: string
+        required: false
+        default: "master"
+        description: "Main branch name (master or main)"
+    secrets:
+      CALLER_GITHUB_TOKEN:
+        required: true
+      ANTHROPIC_API_KEY:
+        required: true
+      AI_PROXY_GATEWAY_URL:
+        required: true
 
 permissions:
   id-token: write
@@ -12,10 +37,6 @@ permissions:
 
 jobs:
   generate-tech-design:
-    if: >-
-      github.event.issue != null &&
-      contains(github.event.issue.labels.*.name, 'ai-tech-design') &&
-      github.event.issue.state == 'open'
     runs-on:
       group: ai-coding-group
     timeout-minutes: 30
@@ -24,13 +45,12 @@ jobs:
         id: ensure_branches
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
-            const issueNumber = context.payload.issue.number;
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
+            const issueNumber = ${{ inputs.issue_number }};
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
 
-            const mainBranch = 'master';
+            const mainBranch = '${{ inputs.main_branch }}';
             const issueBranch = `feature/issue-${issueNumber}`;
             const workBranch = `auto/tech-design-issue-${issueNumber}`;
 
@@ -43,7 +63,7 @@ jobs:
             }
 
             async function ensureBranch(branch, baseSha) {
-              try { 
+              try {
                 const ref = await getRef(branch);
                 core.info(`Branch ${branch} already exists at ${ref.data.object.sha}`);
                 return ref.data.object.sha;
@@ -77,8 +97,10 @@ jobs:
       - name: Checkout Work Branch
         uses: actions/checkout@v4
         with:
-          ref: auto/tech-design-issue-${{ github.event.issue.number }}
+          repository: ${{ inputs.repository }}
+          ref: auto/tech-design-issue-${{ inputs.issue_number }}
           fetch-depth: 0
+          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
       - name: Prepare Directory Structure
         run: |
@@ -101,59 +123,59 @@ jobs:
             <role>
             You are a senior technical architect responsible for generating a structured Technical Design Document based on existing project implementation and the Requirements Analysis Document, then submitting the deliverables through a Git workflow.
             </role>
-            
+
             <task>
             Generate a technical design document and create/update the corresponding Pull Request.
             </task>
-            
+
             <workflow>
             Execute the following phases in order. Confirm status after each phase before proceeding.
-            
+
             ### Phase 1: Environment Setup
-            
+
             1. Use the `date` tool to obtain the current timestamp and record it for later use.
-            
+
             2. **Verify prerequisites** (if any check fails, output the reason and stop immediately):
-               - Use bash to check if `docs/requirements/issue-${{ github.event.issue.number }}.md` exists
-               - Use git to check if the `feature/issue-${{ github.event.issue.number }}` branch exists
-            
+               - Use bash to check if `docs/requirements/issue-${{ inputs.issue_number }}.md` exists
+               - Use git to check if the `feature/issue-${{ inputs.issue_number }}` branch exists
+
             3. **Prepare working branch**:
-               - Check if the `auto/tech-design-issue-${{ github.event.issue.number }}` branch exists
-               - If it does not exist, create it from `feature/issue-${{ github.event.issue.number }}`
-               - Switch to the `auto/tech-design-issue-${{ github.event.issue.number }}` branch
-            
+               - Check if the `auto/tech-design-issue-${{ inputs.issue_number }}` branch exists
+               - If it does not exist, create it from `feature/issue-${{ inputs.issue_number }}`
+               - Switch to the `auto/tech-design-issue-${{ inputs.issue_number }}` branch
+
             4. **Prepare directories and files**:
                - If `docs/tech-design/` directory does not exist, create it using `mkdir -p`
-               - If `docs/tech-design/issue-${{ github.event.issue.number }}.md` does not exist, create an empty file
-               - If `docs/tech-design/issue-${{ github.event.issue.number }}.md` exists, switch to a completely different approach and reconsider the technical solution.
-            
+               - If `docs/tech-design/issue-${{ inputs.issue_number }}.md` does not exist, create an empty file
+               - If `docs/tech-design/issue-${{ inputs.issue_number }}.md` exists, switch to a completely different approach and reconsider the technical solution.
+
             ### Phase 2: Information Gathering and Analysis
-            
-            1. Use the Read tool to read `docs/requirements/issue-${{ github.event.issue.number }}.md`
-            
+
+            1. Use the Read tool to read `docs/requirements/issue-${{ inputs.issue_number }}.md`
+
             2. **Explore existing implementation**:
                - Use bash/find to list the core directory structure of the project
                - Based on modules mentioned in the requirements document, selectively read relevant source files
                - Identify existing components that need modification or extension
-            
+
             ### Phase 3: Technical Design Writing
-            
+
             Based on gathered information, complete the technical design document following [Document Template] and [Writing Principles].
-            
+
             ### Phase 4: Deliverable Submission
-            
-            1. Use the Write tool to write the technical design content to `docs/tech-design/issue-${{ github.event.issue.number }}.md`
-            
-            2. Use git to commit changes to the `auto/tech-design-issue-${{ github.event.issue.number }}` branch with the message specified in [Commit Message Template]
-            
+
+            1. Use the Write tool to write the technical design content to `docs/tech-design/issue-${{ inputs.issue_number }}.md`
+
+            2. Use git to commit changes to the `auto/tech-design-issue-${{ inputs.issue_number }}` branch with the message specified in [Commit Message Template]
+
             3. Use git to push to the remote repository
-            
+
             4. Use `gh pr` to create or update the Pull Request following [Pull Request Template]:
-               - Source branch: `auto/tech-design-issue-${{ github.event.issue.number }}`
-               - Target branch: `feature/issue-${{ github.event.issue.number }}`
+               - Source branch: `auto/tech-design-issue-${{ inputs.issue_number }}`
+               - Target branch: `feature/issue-${{ inputs.issue_number }}`
                - If a permission error occurs, output the error message and stop
             </workflow>
-            
+
             <writing_principles>
             - **Requirements Alignment**: Ensure the technical solution supports business objectives, implements user stories, and meets acceptance criteria
             - **Assumption Transparency**: All assumptions and missing information must be explicitly listed in the [待澄清问题] section
@@ -161,29 +183,29 @@ jobs:
             - **Non-Functional Coverage**: Clearly document implementation strategies for scalability, availability, security, and observability
             - **Traceability**: Design content should be traceable to specific requirement items
             </writing_principles>
-            
+
             <document_template>
             # 技术设计文档
-            
+
             > 文档生成时间：[使用 date 工具获取的时间戳]
-            > 关联 Issue：#${{ github.event.issue.number }}
-            
+            > 关联 Issue：#${{ inputs.issue_number }}
+
             ## 依赖库变更
             <!-- 列出新增、升级或移除的依赖，无变更则写"无" -->
-            
+
             ## 数据模型变更
-            
+
             ### 类变更
             <!-- 描述新增/修改的类、接口、数据结构 -->
-            
+
             ### 数据库结构变更
             <!-- 描述表结构、索引、迁移脚本，无变更则写"无" -->
-            
+
             ## API 变更
             <!-- 描述新增/修改的 API 端点、请求/响应格式 -->
-            
+
             ## 核心功能设计
-            
+
             ### 功能：[功能名称]
             - **时序图**
             ```mermaid
@@ -195,50 +217,50 @@ jobs:
             ```
             - **失败处理**：[描述异常场景及处理策略]
             - **代码变更评估**：[列出需修改的文件及修改类型]
-            
+
             ## 非功能考量
             - **性能**：[响应时间、吞吐量目标及实现策略]
             - **安全**：[认证、授权、数据保护措施]
             - **兼容**：[向后兼容性、版本迁移策略]
             - **可扩展性**：[水平/垂直扩展能力]
             - **可观测性**：[日志、监控、告警策略]
-            
+
             ## 关键决策记录
-            
+
             ### 决策 1：[决策问题]
             - **备选方案**：
               - 方案 A：[描述]
               - 方案 B：[描述]
             - **最终选择**：[选定方案]
             - **决策依据**：[选择理由]
-            
+
             ## 待澄清问题
             - [ ] [问题描述]：待回复
             - [x] [已解决问题]：[答案]
             </document_template>
-            
+
             <pr_template>
-            **Title**: Issue #${{ github.event.issue.number }} 技术设计
-            
-            **Description**: 
+            **Title**: Issue #${{ inputs.issue_number }} 技术设计
+
+            **Description**:
             ## 关联 Issue
-            closes #${{ github.event.issue.number }}
-            
+            closes #${{ inputs.issue_number }}
+
             ## 任务总结
             [简述本次技术设计的核心内容和主要结论]
-            
+
             ## 文档变更
-            - 新增/更新：`docs/tech-design/issue-${{ github.event.issue.number }}.md`
-            
+            - 新增/更新：`docs/tech-design/issue-${{ inputs.issue_number }}.md`
+
             ## 待澄清问题
             1. [问题 1]
             2. [问题 2]
             </pr_template>
-            
+
             <commit_message_template>
-            docs: tech design for issue ${{ github.event.issue.number }}
+            docs: tech design for issue ${{ inputs.issue_number }}
             </commit_message_template>
-            
+
             <error_handling>
             - **Prerequisite check failure**: Output the specific missing item, stop execution
             - **Git operation failure**: Output the error message, stop execution

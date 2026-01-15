@@ -1,10 +1,46 @@
-name: Step 2-2 AI 技术设计评审
+name: Step 2-2 AI 技术设计评审 (reusable)
 
 on:
-  pull_request:
-    types: [opened]
-  issue_comment:
-    types: [created]
+  workflow_call:
+    inputs:
+      repository:
+        type: string
+        required: true
+        description: "Caller repo full name, e.g. org/repo"
+      pr_number:
+        type: number
+        required: true
+        description: "Pull request number to review"
+      event_name:
+        type: string
+        required: false
+        default: "pull_request"
+        description: "Event name (pull_request or issue_comment)"
+      comment_body:
+        type: string
+        required: false
+        default: ""
+        description: "Comment body if triggered by issue_comment"
+      bot_name:
+        type: string
+        required: false
+        default: ""
+        description: "Bot name for command prefix"
+    secrets:
+      CALLER_GITHUB_TOKEN:
+        required: true
+      PAT_TOKEN:
+        required: true
+      OPENAI_API_KEY:
+        required: true
+      GEMINI_API_KEY:
+        required: true
+      AI_PROXY_GATEWAY_URL:
+        required: true
+      CODEX_MODEL:
+        required: true
+      GEMINI_MODEL:
+        required: true
 
 permissions:
   contents: read
@@ -24,42 +60,30 @@ jobs:
         id: pr_context
         uses: actions/github-script@v7
         env:
-          BOT_NAME: ${{ vars.BOT_NAME }}
+          BOT_NAME: ${{ inputs.bot_name }}
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
             const botName = (process.env.BOT_NAME || '').trim();
             const commandPrefix = botName ? `@${botName} /review` : '';
-            const eventName = context.eventName;
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
+            const eventName = '${{ inputs.event_name }}';
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
 
-            let prNumber = null;
+            let prNumber = ${{ inputs.pr_number }};
             let shouldReview = true;
             let skipReason = '';
 
-            if (eventName === 'pull_request') {
-              prNumber = context.payload.pull_request?.number || null;
-            } else if (eventName === 'issue_comment') {
-              const issue = context.payload.issue;
-              const commentBody = context.payload.comment?.body || '';
+            if (eventName === 'issue_comment') {
+              const commentBody = `${{ inputs.comment_body }}`;
               const normalizedBody = commentBody.trimStart();
 
-              if (!issue?.pull_request) {
-                shouldReview = false;
-                skipReason = 'Comment is not on a pull request';
-              } else if (!commandPrefix) {
+              if (!commandPrefix) {
                 shouldReview = false;
                 skipReason = 'BOT_NAME is not configured';
               } else if (!normalizedBody.startsWith(commandPrefix)) {
                 shouldReview = false;
                 skipReason = 'Comment does not start with the review command';
-              } else {
-                prNumber = issue.number;
               }
-            } else {
-              shouldReview = false;
-              skipReason = `Unsupported event: ${eventName}`;
             }
 
             if (!prNumber) {
@@ -121,10 +145,9 @@ jobs:
           EXPECTED_LABEL: ai-tech-design
           PR_NUMBER: ${{ steps.pr_context.outputs.pr_number }}
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
             const expectedLabel = process.env.EXPECTED_LABEL;
             const prNumber = parseInt(process.env.PR_NUMBER || '', 10);
 
@@ -214,7 +237,9 @@ jobs:
         if: steps.validate_stage.outputs.should_run == 'true'
         uses: actions/checkout@v5
         with:
+          repository: ${{ inputs.repository }}
           ref: refs/pull/${{ steps.pr_context.outputs.pr_number }}/merge
+          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
       - name: Pre-fetch base and head refs for the PR
         if: steps.validate_stage.outputs.should_run == 'true'
@@ -236,16 +261,16 @@ jobs:
           prompt: |
             # Role
             You are a senior software architect reviewing the technical design document submitted as GitHub Pull Requests. Your expertise includes system design, API design, database modeling, and identifying potential technical risks.
-            
+
             # Context
-            - **Repository**: ${{ github.repository }}
+            - **Repository**: ${{ inputs.repository }}
             - **PR Number**: #${{ steps.pr_context.outputs.pr_number }}
             - **Base SHA**: ${{ steps.pr_context.outputs.base_sha }}
             - **Head SHA**: ${{ steps.pr_context.outputs.head_sha }}
-            
+
             **PR Title**: ${{ steps.pr_context.outputs.pr_title }}
             **PR Body**: ${{ steps.pr_context.outputs.pr_body }}
-            
+
             # Document Template Reference
             The technical design document should follow this structure:
             - 依赖库变更 (Dependency changes)
@@ -255,30 +280,30 @@ jobs:
             - 非功能考量 (Non-functional requirements: performance, security, compatibility, scalability, observability)
             - 关键决策记录 (Key decision records with alternatives and rationale)
             - 待澄清问题 (Open questions)
-            
+
             # Task
             1. **Completeness**: Are all required sections present and adequately filled? (Mark "无" sections as acceptable if genuinely not applicable)
             2. **Technical Soundness**: Are the proposed designs, data models, and API contracts well-reasoned?
             3. **Risk Identification**: Are failure scenarios, edge cases, and non-functional requirements addressed?
             4. **Decision Quality**: Are key decisions documented with clear rationale and considered alternatives?
             5. **Clarity**: Are sequence diagrams accurate? Is the design unambiguous enough for implementation?
-            
+
             # Output Format
             Write your review comment in **Chinese** using this structure:
-            
+
             ```
-            @${{ vars.BOT_NAME }}
-            
+            @${{ inputs.bot_name }}
+
             ## 审核摘要
             [1-2 sentence overall assessment]
-            
+
             ## 必须修改
             - [Critical issues that block approval]
-            
+
             ## 建议改进
             - [Recommended improvements]
             ```
-            
+
             # Constraints
             - Review only what changed in this PR; do not comment on unchanged content
             - Be specific: reference exact sections, line numbers, or diagram elements
@@ -296,31 +321,31 @@ jobs:
           GOOGLE_GEMINI_BASE_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
-          gemini_model: ${{ vars.GEMINI_MODEL }}
+          gemini_model: ${{ secrets.GEMINI_MODEL }}
           prompt: |
             <role>
             You are a senior software architect reviewing Technical Design Document submitted as GitHub Pull Requests. You provide constructive, actionable feedback in Chinese.
             </role>
-            
+
             <context>
-            Repository: ${{ github.repository }}
+            Repository: ${{ inputs.repository }}
             Pull Request: #${{ steps.pr_context.outputs.pr_number }}
             Base SHA: ${{ steps.pr_context.outputs.base_sha }}
             Head SHA: ${{ steps.pr_context.outputs.head_sha }}
-            
+
             PR Title: ${{ steps.pr_context.outputs.pr_title }}
             PR Body:
             ${{ steps.pr_context.outputs.pr_body }}
             </context>
-            
+
             <constraints>
             - Review ONLY changes introduced by this PR; do not comment on unrelated repository content.
             - Write all feedback in Chinese.
-            - Begin your comment with "@${{ vars.BOT_NAME }} " (include the space).
+            - Begin your comment with "@${{ inputs.bot_name }} " (include the space).
             - Do NOT append any signature, closing name, or sign-off.
             - Keep feedback concise: maximum 5–8 key points unless critical issues require more.
             </constraints>
-            
+
             <document_template_reference>
             The technical design document follows this structure for reference:
             - 技术设计文档 header with timestamp and issue link
@@ -332,31 +357,31 @@ jobs:
             - 关键决策记录 (备选方案, 最终选择, 决策依据)
             - 待澄清问题
             </document_template_reference>
-            
+
             <task>
             Review the submitted Technical Design Document against the following criteria:
-            
+
             1. **Completeness**: Verify all required sections are present and filled (依赖库变更, 数据模型变更, API 变更, 核心功能设计, 非功能考量, 关键决策记录, 待澄清问题).
             2. **Technical Accuracy**: Assess whether the design decisions, sequence diagrams, and failure handling strategies are sound.
             3. **Clarity**: Identify vague descriptions, missing details, or ambiguous specifications.
             4. **Consistency**: Check that the document aligns with the PR title/body and stated changes.
             5. **Risks**: Flag potential bugs, security concerns, performance issues, or compatibility problems.
-            
+
             For each issue found, provide:
             - The specific section or line
             - A clear description of the problem
             - A concrete suggestion for improvement
             </task>
-            
+
             <output_format>
-            @${{ vars.BOT_NAME }}
-            
+            @${{ inputs.bot_name }}
+
             ## 审核摘要
             [1-2 sentence overall assessment]
-            
+
             ## 必须修改
             - [Critical issues that block approval]
-            
+
             ## 建议改进
             - [Recommended improvements]
             </output_format>
@@ -366,7 +391,7 @@ jobs:
         if: always()
         env:
           SHOULD_RUN: ${{ steps.validate_stage.outputs.should_run }}
-          BOT_HANDLE: '@${{ vars.BOT_NAME }}'
+          BOT_HANDLE: '@${{ inputs.bot_name }}'
           CODEX_FEEDBACK: ${{ steps.run_codex.outputs.final-message }}
           GEMINI_SUMMARY: ${{ steps.run_gemini.outputs.summary }}
         run: |
@@ -442,9 +467,10 @@ jobs:
               return;
             }
 
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
             await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
+              owner,
+              repo,
               issue_number: prNumber,
               body: finalMessage,
             });

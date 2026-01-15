@@ -1,10 +1,46 @@
-name: Step 4-2 AI 编码评审
+name: Step 4-2 AI 编码评审 (reusable)
 
 on:
-  pull_request:
-    types: [opened]
-  issue_comment:
-    types: [created]
+  workflow_call:
+    inputs:
+      repository:
+        type: string
+        required: true
+        description: "Caller repo full name, e.g. org/repo"
+      pr_number:
+        type: number
+        required: true
+        description: "Pull request number to review"
+      event_name:
+        type: string
+        required: false
+        default: "pull_request"
+        description: "Event name (pull_request or issue_comment)"
+      comment_body:
+        type: string
+        required: false
+        default: ""
+        description: "Comment body if triggered by issue_comment"
+      bot_name:
+        type: string
+        required: false
+        default: ""
+        description: "Bot name for command prefix"
+    secrets:
+      CALLER_GITHUB_TOKEN:
+        required: true
+      PAT_TOKEN:
+        required: true
+      OPENAI_API_KEY:
+        required: true
+      GEMINI_API_KEY:
+        required: true
+      AI_PROXY_GATEWAY_URL:
+        required: true
+      CODEX_MODEL:
+        required: true
+      GEMINI_MODEL:
+        required: true
 
 permissions:
   contents: read
@@ -24,42 +60,30 @@ jobs:
         id: pr_context
         uses: actions/github-script@v7
         env:
-          BOT_NAME: ${{ vars.BOT_NAME }}
+          BOT_NAME: ${{ inputs.bot_name }}
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
             const botName = (process.env.BOT_NAME || '').trim();
             const commandPrefix = botName ? `@${botName} /review` : '';
-            const eventName = context.eventName;
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
+            const eventName = '${{ inputs.event_name }}';
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
 
-            let prNumber = null;
+            let prNumber = ${{ inputs.pr_number }};
             let shouldReview = true;
             let skipReason = '';
 
-            if (eventName === 'pull_request') {
-              prNumber = context.payload.pull_request?.number || null;
-            } else if (eventName === 'issue_comment') {
-              const issue = context.payload.issue;
-              const commentBody = context.payload.comment?.body || '';
+            if (eventName === 'issue_comment') {
+              const commentBody = `${{ inputs.comment_body }}`;
               const normalizedBody = commentBody.trimStart();
 
-              if (!issue?.pull_request) {
-                shouldReview = false;
-                skipReason = 'Comment is not on a pull request';
-              } else if (!commandPrefix) {
+              if (!commandPrefix) {
                 shouldReview = false;
                 skipReason = 'BOT_NAME is not configured';
               } else if (!normalizedBody.startsWith(commandPrefix)) {
                 shouldReview = false;
                 skipReason = 'Comment does not start with the review command';
-              } else {
-                prNumber = issue.number;
               }
-            } else {
-              shouldReview = false;
-              skipReason = `Unsupported event: ${eventName}`;
             }
 
             if (!prNumber) {
@@ -121,10 +145,9 @@ jobs:
           EXPECTED_LABEL: ai-coding
           PR_NUMBER: ${{ steps.pr_context.outputs.pr_number }}
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
             const expectedLabel = process.env.EXPECTED_LABEL;
             const prNumber = parseInt(process.env.PR_NUMBER || '', 10);
 
@@ -214,7 +237,9 @@ jobs:
         if: steps.validate_stage.outputs.should_run == 'true'
         uses: actions/checkout@v5
         with:
+          repository: ${{ inputs.repository }}
           ref: refs/pull/${{ steps.pr_context.outputs.pr_number }}/merge
+          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
       - name: Pre-fetch base and head refs for the PR
         if: steps.validate_stage.outputs.should_run == 'true'
@@ -234,7 +259,7 @@ jobs:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           model: ${{ secrets.CODEX_MODEL }}
           prompt: |
-            This is PR #${{ steps.pr_context.outputs.pr_number }} for ${{ github.repository }}.
+            This is PR #${{ steps.pr_context.outputs.pr_number }} for ${{ inputs.repository }}.
             Base SHA: ${{ steps.pr_context.outputs.base_sha }}
             Head SHA: ${{ steps.pr_context.outputs.head_sha }}
 
@@ -247,7 +272,7 @@ jobs:
             - Documentation or configuration updates required to operate the feature.
 
             Provide precise, actionable feedback referencing specific files and line ranges. Call out blocking issues, high-risk assumptions, or missing work that prevents merge readiness.
-            Start your review comment with "@${{ vars.BOT_NAME }} " and do not append any signature or trailing name.
+            Start your review comment with "@${{ inputs.bot_name }} " and do not append any signature or trailing name.
             Your comment should be in Chinese.
 
             Pull request title and body:
@@ -266,16 +291,16 @@ jobs:
           GOOGLE_GEMINI_BASE_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
-          gemini_model: ${{ vars.GEMINI_MODEL }}
+          gemini_model: ${{ secrets.GEMINI_MODEL }}
           prompt: |
-            This is PR #${{ steps.pr_context.outputs.pr_number }} for ${{ github.repository }}.
+            This is PR #${{ steps.pr_context.outputs.pr_number }} for ${{ inputs.repository }}.
             Base SHA: ${{ steps.pr_context.outputs.base_sha }}
             Head SHA: ${{ steps.pr_context.outputs.head_sha }}
 
             Review ONLY the implementation changes introduced by this PR for the ai-coding stage.
             Concentrate on correctness, regression risks, alignment with prior design artifacts, test coverage, security/performance/observability impacts, and documentation/config requirements.
             Provide concrete suggestions referencing files and line ranges. Flag blockers or follow-ups explicitly.
-            Start your response with "@${{ vars.BOT_NAME }} " and reply in Chinese.
+            Start your response with "@${{ inputs.bot_name }} " and reply in Chinese.
 
             Pull request title and body:
             ----
@@ -287,7 +312,7 @@ jobs:
         if: always()
         env:
           SHOULD_RUN: ${{ steps.validate_stage.outputs.should_run }}
-          BOT_HANDLE: '@${{ vars.BOT_NAME }}'
+          BOT_HANDLE: '@${{ inputs.bot_name }}'
           CODEX_FEEDBACK: ${{ steps.run_codex.outputs.final-message }}
           GEMINI_SUMMARY: ${{ steps.run_gemini.outputs.summary }}
         run: |
@@ -363,9 +388,10 @@ jobs:
               return;
             }
 
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
             await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
+              owner,
+              repo,
               issue_number: prNumber,
               body: finalMessage,
             });

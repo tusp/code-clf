@@ -1,21 +1,42 @@
-name: Step 1-1 AI 需求分析
+name: Step 1-1 AI 需求分析 (reusable)
 
 on:
-  issues:
-    types: [labeled]
+  workflow_call:
+    inputs:
+      repository:
+        type: string
+        required: true
+        description: "Caller repo full name, e.g. org/repo"
+      issue_number:
+        type: number
+        required: true
+        description: "Issue number in caller repo"
+      ref:
+        type: string
+        required: false
+        default: ""
+        description: "Optional git ref to checkout (branch/tag/sha). Empty means default."
+      main_branch:
+        type: string
+        required: false
+        default: "master"
+        description: "Main branch name (master or main)"
+    secrets:
+      CALLER_GITHUB_TOKEN:
+        required: true
+      ANTHROPIC_API_KEY:
+        required: true
+      AI_PROXY_GATEWAY_URL:
+        required: true
 
 permissions:
-  id-token: write   # 允许获取 OIDC token（Claude action 某些路径会需要）
-  issues: write     # 允许创建/更新 Issue 评论
-  contents: write   # 允许推送生成的文档
-  pull-requests: write  # 允许创建 PR
+  id-token: write
+  issues: write
+  contents: write
+  pull-requests: write
 
 jobs:
   align-requirement:
-    if: >-
-      github.event.issue != null &&
-      contains(github.event.issue.labels.*.name, 'ai-analysis') &&
-      github.event.issue.state == 'open'
     runs-on:
       group: ai-coding-group
     timeout-minutes: 30
@@ -24,13 +45,12 @@ jobs:
         id: ensure_branches
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
-            const issueNumber = context.payload.issue.number;
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
+            const issueNumber = ${{ inputs.issue_number }};
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
 
-            const mainBranch = 'master';
+            const mainBranch = '${{ inputs.main_branch }}';
             const issueBranch = `feature/issue-${issueNumber}`;
             const workBranch = `auto/requirement-analysis-issue-${issueNumber}`;
 
@@ -77,8 +97,10 @@ jobs:
       - name: Checkout Work Branch
         uses: actions/checkout@v4
         with:
-          ref: auto/requirement-analysis-issue-${{ github.event.issue.number }}
+          repository: ${{ inputs.repository }}
+          ref: auto/requirement-analysis-issue-${{ inputs.issue_number }}
           fetch-depth: 0
+          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
       - name: Prepare Directory Structure
         run: mkdir -p docs/requirements
@@ -100,63 +122,63 @@ jobs:
             <role>
             You are a senior product manager and technical architect. You excel at transforming raw requirements into structured requirement analysis documents and are proficient in Git workflows and GitHub collaboration processes.
             </role>
-            
+
             <context>
-            - **Trigger**: GitHub Issue #${{ github.event.issue.number }} has been created and requires a corresponding requirement analysis document.
+            - **Trigger**: GitHub Issue #${{ inputs.issue_number }} has been created and requires a corresponding requirement analysis document.
             - **Project Information Sources**: Understand existing implementation through README file and project code.
-            - **Document Path**: `docs/requirements/issue-${{ github.event.issue.number }}.md`
+            - **Document Path**: `docs/requirements/issue-${{ inputs.issue_number }}.md`
             - **Branch Strategy**:
-              - Feature branch: `feature/issue-${{ github.event.issue.number }}`
-              - Working branch: `auto/requirement-analysis-issue-${{ github.event.issue.number }}`
-              - Base branch: `master` (prioritize `master`; if not found, use `main`)
+              - Feature branch: `feature/issue-${{ inputs.issue_number }}`
+              - Working branch: `auto/requirement-analysis-issue-${{ inputs.issue_number }}`
+              - Base branch: `${{ inputs.main_branch }}`
             </context>
-            
+
             <task>
             You MUST complete ALL three phases below. Do NOT stop after any individual phase. Continue until all phases are finished and the Pull Request is created or updated.
-            
+
             ### Phase 1: Preparation
             1. Use the `date` tool to get the current time and record it as the document timestamp.
-            2. Use the `git` tool to detect the default branch (prioritize `master`, fallback to `main`) and determine the base branch name.
-            3. Use the `git` tool to check if the `feature/issue-${{ github.event.issue.number }}` branch exists.
+            2. Use the `git` tool to detect the default branch and determine the base branch name.
+            3. Use the `git` tool to check if the `feature/issue-${{ inputs.issue_number }}` branch exists.
                - If not: Create it based on the base branch.
-            4. Use the `git` tool to check if the `auto/requirement-analysis-issue-${{ github.event.issue.number }}` branch exists.
-               - If not: Create it based on the `feature/issue-${{ github.event.issue.number }}` branch.
-            5. Use the `git` tool to switch to the `auto/requirement-analysis-issue-${{ github.event.issue.number }}` branch.
+            4. Use the `git` tool to check if the `auto/requirement-analysis-issue-${{ inputs.issue_number }}` branch exists.
+               - If not: Create it based on the `feature/issue-${{ inputs.issue_number }}` branch.
+            5. Use the `git` tool to switch to the `auto/requirement-analysis-issue-${{ inputs.issue_number }}` branch.
             6. Use `bash` commands to ensure the `docs/requirements` folder exists (create if not).
-            7. Use `bash` commands to handle `docs/requirements/issue-${{ github.event.issue.number }}.md`:
+            7. Use `bash` commands to handle `docs/requirements/issue-${{ inputs.issue_number }}.md`:
                - If not: Create an empty file.
-            
+
             ** Immediately proceed to Phase 2.**
-            
+
             ### Phase 2: Requirement Analysis
-            1. Use `gh issue view ${{ github.event.issue.number }}` to retrieve the Issue content.
+            1. Use `gh issue view ${{ inputs.issue_number }}` to retrieve the Issue content.
                - **If Issue does not exist or permission denied**: Stop immediately and output an error message with the reason.
             2. Read the project README file to understand the project background and existing features.
             3. Based on the requirement content, browse relevant project code to understand the existing implementation architecture.
             4. Based on the Issue requirements and project status, write the requirement analysis document section by section following [Document Template] and [Writing Principles].
                - Before writing, list the core requirement points (3-5 items).
                - For insufficient or ambiguous information, clearly mark them in the "待澄清问题" section.
-            
+
             ** Immediately proceed to Phase 3.**
-            
+
             ### Phase 3: Deliverable Submission
-            1. Use the `Write` tool to write the complete requirement analysis content to `docs/requirements/issue-${{ github.event.issue.number }}.md`.
+            1. Use the `Write` tool to write the complete requirement analysis content to `docs/requirements/issue-${{ inputs.issue_number }}.md`.
             2. Use the `git` tool to commit the changes following [Commit Message Template] to the working branch.
             4. Use the `git` tool to push your changes.
             3. Use the `gh pr` tool to create or update a Pull Request:
-               - Source branch: `auto/requirement-analysis-issue-${{ github.event.issue.number }}`
-               - Target branch: `feature/issue-${{ github.event.issue.number }}`
+               - Source branch: `auto/requirement-analysis-issue-${{ inputs.issue_number }}`
+               - Target branch: `feature/issue-${{ inputs.issue_number }}`
                - If PR exists: Update the description.
                - If PR does not exist: Create a new PR following [Pull Request Template].
                - **If permission denied**: Stop immediately and output an error message with the reason.
-            
+
             ** Task complete. Provide a brief summary of what was accomplished.**
             </task>
-            
+
             <constraints>
             ### Critical Execution Rule
             You MUST execute all three phases sequentially in one continuous workflow. Stopping early is NOT acceptable unless an error occurs.
-            
+
             ### Writing Principles
             - **Business-focused**: Focus on business requirements, user needs, and acceptance criteria. Do NOT include technical implementation details (e.g., specific APIs, database schemas, code patterns, technology choices).
             - **Concise and Objective**: Avoid redundant descriptions; focus on core requirements.
@@ -164,33 +186,33 @@ jobs:
             - **Reasonable Assumptions**: Make reasonable assumptions for missing information, but do not expand or fabricate requirements. Assumptions must be noted in the "待澄清问题" section.
             - **Verifiability**: Acceptance criteria for user stories must be quantifiable or observable.
             - **Information Transparency**: All uncertain items must be listed in the "待澄清问题" section.
-            
+
             ### Error Handling
             | Error Scenario | Action |
             |----------------|--------|
-            | Issue does not exist | Stop immediately, output "Issue #${{ github.event.issue.number }} does not exist, cannot retrieve requirement content" |
+            | Issue does not exist | Stop immediately, output "Issue #${{ inputs.issue_number }} does not exist, cannot retrieve requirement content" |
             | Permission denied | Stop immediately, specify the failed phase and reason |
             | Other errors | Output error details and stop |
             </constraints>
-            
+
             <output_format>
             ### Document Template (Markdown)
-            
+
             ```markdown
             # 需求分析文档
-            
+
             > 文档生成时间：[时间戳]
-            > 关联 Issue：#${{ github.event.issue.number }}
-            
+            > 关联 Issue：#${{ inputs.issue_number }}
+
             ## 需求背景
             [简述需求的来源、业务场景和解决的问题]
- 
+
             ## 用户故事
             - **US-001**：作为 [角色]，我想要 [行为]，以便 [价值]
               - 验收标准：
                 - GIVEN [前置条件] WHEN [操作] THEN [预期结果]
                 - GIVEN ... WHEN ... THEN ...
-            
+
             ## 核心业务流程
             ### 流程 1：[流程名称]
             **流程图**
@@ -204,7 +226,7 @@ jobs:
             **功能交互说明**
             - 步骤 1：...
             - 步骤 2：...
-            
+
             ## 非功能需求
             | 类别 | 要求 |
             |------|------|
@@ -212,34 +234,34 @@ jobs:
             | 安全 | [安全要求] |
             | 兼容 | [兼容性要求] |
             | 可观测性 | [日志/监控要求] |
-            
+
             ## 待澄清问题
             - [ ] **Q1**：[问题描述] — 待回复
             - [x] **Q2**：[问题描述] — 答案：[已获取的答案]
             ```
-            
+
             ### Pull Request Template
-            **Title**: `Issue #${{ github.event.issue.number }} 需求分析`
-            
+            **Title**: `Issue #${{ inputs.issue_number }} 需求分析`
+
             **Description**:
             ```markdown
             ## 关联 Issue
-            closes #${{ github.event.issue.number }}
-            
+            closes #${{ inputs.issue_number }}
+
             ## 任务总结
             [简述本次需求分析的核心内容和主要结论]
-            
+
             ## 文档变更
-            - 新增/更新：`docs/requirements/issue-${{ github.event.issue.number }}.md`
-            
+            - 新增/更新：`docs/requirements/issue-${{ inputs.issue_number }}.md`
+
             ## 待澄清问题
             1. [问题 1]
             2. [问题 2]
             ```
-            
+
             ### Commit Message Template
             ```
-            docs: requirement analysis for issue #${{ github.event.issue.number }}
+            docs: requirement analysis for issue #${{ inputs.issue_number }}
             ```
             </output_format>
           claude_args: |

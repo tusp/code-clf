@@ -1,8 +1,32 @@
-name: Common 自动状态流转
+name: Common 自动更新 Issue 标签 (reusable)
 
 on:
-  pull_request_target:
-    types: [closed]
+  workflow_call:
+    inputs:
+      repository:
+        type: string
+        required: true
+        description: "Caller repo full name, e.g. org/repo"
+      pr_number:
+        type: number
+        required: true
+        description: "Pull request number that was closed"
+      pr_merged:
+        type: boolean
+        required: true
+        description: "Whether the PR was merged"
+      pr_title:
+        type: string
+        required: true
+        description: "Title of the PR"
+      pr_body:
+        type: string
+        required: false
+        default: ""
+        description: "Body of the PR"
+    secrets:
+      CALLER_GITHUB_TOKEN:
+        required: true
 
 permissions:
   issues: write
@@ -10,10 +34,7 @@ permissions:
 
 jobs:
   update-issue-label:
-    # 仅在 PR 被合并且来自同一仓库时触发（避免 forks 缺少 secrets 导致失败）
-    if: >-
-      github.event.pull_request.merged == true &&
-      github.event.pull_request.head.repo.full_name == github.repository
+    if: inputs.pr_merged == true
     runs-on: ubuntu-latest
     steps:
       - name: Extract Issue Number from PR
@@ -21,9 +42,9 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            const prBody = context.payload.pull_request.body || '';
-            const prTitle = context.payload.pull_request.title || '';
-            
+            const prBody = `${{ inputs.pr_body }}`;
+            const prTitle = `${{ inputs.pr_title }}`;
+
             // 从 PR 标题或正文中提取 issue 编号
             // 匹配模式: #123, Issue #123, issue-123, fixes #123, closes #123, resolves #123
             const patterns = [
@@ -31,9 +52,9 @@ jobs:
               /issue[:\s-]+#?(\d+)/gi,
               /(?:fix|fixes|fixed|close|closes|closed|resolve|resolves|resolved)[:\s]+#?(\d+)/gi
             ];
-            
+
             let issueNumber = null;
-            
+
             // 先从标题查找
             for (const pattern of patterns) {
               const matches = [...prTitle.matchAll(pattern)];
@@ -42,7 +63,7 @@ jobs:
                 break;
               }
             }
-            
+
             // 如果标题没找到，再从正文查找
             if (!issueNumber) {
               for (const pattern of patterns) {
@@ -53,7 +74,7 @@ jobs:
                 }
               }
             }
-            
+
             if (issueNumber) {
               console.log(`Found issue number: ${issueNumber}`);
               core.setOutput('issue_number', issueNumber);
@@ -67,15 +88,16 @@ jobs:
         if: steps.extract_issue.outputs.has_issue == 'true'
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.PAT_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
             const issueNumber = parseInt('${{ steps.extract_issue.outputs.issue_number }}');
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
 
             try {
               // 获取 issue 信息
               const { data: issue } = await github.rest.issues.get({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
+                owner,
+                repo,
                 issue_number: issueNumber
               });
 
@@ -112,15 +134,15 @@ jobs:
               );
 
               await github.rest.issues.removeLabel({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
+                owner,
+                repo,
                 issue_number: issueNumber,
                 name: transition.from
               });
 
               await github.rest.issues.addLabels({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
+                owner,
+                repo,
                 issue_number: issueNumber,
                 labels: [transition.to]
               });

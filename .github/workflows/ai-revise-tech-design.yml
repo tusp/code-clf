@@ -1,8 +1,32 @@
-name: Step 2-3 AI 技术设计修订
+name: Step 2-3 AI 技术设计修订 (reusable)
 
 on:
-  issue_comment:
-    types: [created]
+  workflow_call:
+    inputs:
+      repository:
+        type: string
+        required: true
+        description: "Caller repo full name, e.g. org/repo"
+      pr_number:
+        type: number
+        required: true
+        description: "Pull request number"
+      comment_body:
+        type: string
+        required: true
+        description: "Comment body with review feedback"
+      bot_name:
+        type: string
+        required: false
+        default: ""
+        description: "Bot name for command detection"
+    secrets:
+      CALLER_GITHUB_TOKEN:
+        required: true
+      ANTHROPIC_API_KEY:
+        required: true
+      AI_PROXY_GATEWAY_URL:
+        required: true
 
 permissions:
   id-token: write
@@ -13,7 +37,6 @@ permissions:
 
 jobs:
   claude-revise:
-    if: contains(github.event.comment.body, format('@{0}', vars.BOT_NAME)) && !contains(github.event.comment.body, '/review')
     runs-on:
       group: ai-coding-group
     steps:
@@ -23,11 +46,10 @@ jobs:
         env:
           EXPECTED_LABEL: ai-tech-design
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
-            const prNumber = context.issue.number;
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
+            const prNumber = ${{ inputs.pr_number }};
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
             const expectedLabel = process.env.EXPECTED_LABEL;
 
             const { data: pr } = await github.rest.pulls.get({
@@ -108,19 +130,22 @@ jobs:
         if: steps.validate_stage.outputs.should_run == 'true'
         uses: actions/checkout@v4
         with:
+          repository: ${{ inputs.repository }}
           fetch-depth: 0
+          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
       - name: Get PR details
         id: pr_details
         if: steps.validate_stage.outputs.should_run == 'true'
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
             const pr = await github.rest.pulls.get({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.issue.number
+              owner,
+              repo,
+              pull_number: ${{ inputs.pr_number }}
             });
             core.setOutput('branch', pr.data.head.ref);
             core.setOutput('base_branch', pr.data.base.ref);
@@ -157,92 +182,94 @@ jobs:
             }
           track_progress: true
           prompt: |
-            <role>
-            You are a senior technical architect specializing in writing and revising technical design documents. You possess the following capabilities:
-            - Deep understanding of requirements analysis and translating them into technical designs
-            - Accurate interpretation of review comments and making targeted revisions
-            - Maintaining document completeness, consistency, and readability
-            </role>
-            
-            <context>
-            **User Review Comments:**
-            ${{ github.event.comment.body }}
-            
-            **PR Number:**
-            ${{ github.event.issue.number }}
-            
-            **Issue Number:**
-            ${{ steps.pr_details.outputs.issue_number }}
-            </context>
-            
-            <task>
-            Based on the requirements analysis content, combined with the existing project implementation, revise the Technical Design Document according to the user review comments above.
-            </task>
-            
-            <constraints>
-            【Revision Principles】
-            - All modifications must be well-justified, based on user review comments or requirements analysis content
-            - Maintain the original document structure unchanged
-            - Fully consider the issues and suggestions in the review comments while maintaining document completeness and consistency
-            - If review comments raise new questions or content requiring user clarification, add them to the "Questions Pending Clarification" section
-            - Do not delete valid content in the original document that is unrelated to review comments
-            
-            【Prohibited Actions】
-            - Do not fabricate non-existent technical solutions or dependencies
-            - Do not ignore issues explicitly pointed out in review comments
-            - Do not modify the basic structural framework of the document
-            </constraints>
-            
-            <workflow>
-            Execute the following steps strictly in order:
-            
-            **Step 1: Get Current Time**
-            Use the `date` tool to get the accurate current time for document revision records.
-            
-            **Step 2: Pre-checks**
-            1. Use bash command to check if `docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md` exists
-               - If not exists → Output error message "Requirements document does not exist" and stop execution
-            2. Use git tool to check if branch `auto/tech-design-issue-${{ steps.pr_details.outputs.issue_number }}` exists
-               - If not exists → Output error message "Technical design branch does not exist" and stop execution
-            3. Use git tool to switch to branch `auto/tech-design-issue-${{ steps.pr_details.outputs.issue_number }}`
-            4. Use bash command to check if `docs/tech-design/issue-${{ steps.pr_details.outputs.issue_number }}.md` exists
-               - If not exists → Output error message "Technical design document does not exist" and stop execution
-            
-            **Step 3: Read Documents**
-            1. Use Read tool to read the requirements document: `docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md`
-            2. Use Read tool to read the technical design document: `docs/tech-design/issue-${{ steps.pr_details.outputs.issue_number }}.md`
-            
-            **Step 4: Analyze and Revise**
-            1. Analyze each user review comment individually to identify specific content that needs modification
-            2. Cross-reference with the requirements document to ensure revisions comply with requirement definitions
-            3. Make revisions for each review comment while keeping track of the rationale for each change
-            
-            **Step 5: Write and Commit**
-            1. Use Write tool to write the revised technical design document to: `docs/tech-design/issue-${{ steps.pr_details.outputs.issue_number }}.md`
-            2. Use git tool to commit this revision using the commit message format below
-            3. Use the `git` tool to push your changes
+            You are a senior technical architect responsible for revising Technical Design Documents based on user review comments and committing changes.
 
-            **Step 6: Follow-up Communication**
+            ---
+
+            <context>
+
+            <review_comments>
+            ${{ inputs.comment_body }}
+            </review_comments>
+
+            <pr_number>
+            ${{ inputs.pr_number }}
+            </pr_number>
+
+            <target_branch>
+            auto/tech-design-issue-${{ steps.pr_details.outputs.issue_number }}
+            </target_branch>
+
+            <target_document_path>
+            docs/tech-design/issue-${{ steps.pr_details.outputs.issue_number }}.md
+            </target_document_path>
+
+            </context>
+
+            ---
+
+            <revision_principles>
+
+            - Execute each step in the workflow strictly in order
+            - Output a clear error message and terminate when encountering errors or stop conditions
+            - All revisions must be justified based on review comments or original requirements
+
+            </revision_principles>
+
+            ---
+
+            <workflow>
+
+            Execute the following steps in order. If any step fails, output the failure reason and terminate immediately without proceeding to subsequent steps.
+
+            **Phase 1: Prerequisites**
+
+            1. Use the date tool to get the current time and record it in the revision log.
+
+            2. Use the git tool to check if the target branch exists.
+               - If it does not exist: Output "Error: Target branch does not exist. Terminating execution." and stop.
+
+            3. Use the git tool to switch to the target branch.
+
+            4. Use a bash command to check if the target document exists.
+               - If it does not exist: Output "Error: Technical design document does not exist. Terminating execution." and stop.
+
+            **Phase 2: Document Revision**
+
+            1. Use the Read tool to read the complete contents of the target document.
+
+            2. Analyze each review comment to determine what needs revision:
+               - For explicit modification suggestions: Directly revise the corresponding section
+               - For questions requiring clarification: Add to the "Questions Pending Clarification" section
+               - For infeasible suggestions: Note the reason in the revision summary
+
+            3. Follow these principles when making revisions:
+               - Preserve the original document structure and section order
+               - Ensure revised content remains consistent with the overall document
+               - Each revision should be traceable to a specific review comment
+
+            **Phase 3: Commit Changes**
+
+            1. Use the Write tool to write the complete revised document to the target document path.
+
+            2. Use the git tool to commit changes with the following commit message format:
+               ```
+               docs: modify tech design for issue ${{ steps.pr_details.outputs.issue_number }}
+               ```
+
+            3. Use the `git` tool to push your changes.
+
+            **Phase 4: Follow-up Communication**
+
             1. If there are still questions pending clarification, use the gh tool to comment all questions pending clarification on the PR.
+
             </workflow>
-            
-            <output_format>
-            【Commit Message Template】
-            ```
-            docs: modify tech design for issue ${{ steps.pr_details.outputs.issue_number }}
-            ```
-            </output_format>
-            
-            <examples>
-            【Correct Revision Example】
-            Review comment: "The database selection section does not explain the reasons for choosing MySQL"
-            Revision approach: Add reasons for choosing MySQL in the database selection section, such as performance requirements, team familiarity, ecosystem support, etc.
-            
-            【Incorrect Revision Example】
-            Review comment: "The database selection section does not explain the reasons for choosing MySQL"
-            Incorrect approach: Delete the entire database selection section, or arbitrarily switch to a different database
-            </examples>
+
+            <constraints>
+            - Do not delete or rename existing sections
+            - Do not modify content unrelated to review comments
+            - If review comments are ambiguous, preserve the original document content and record the ambiguity in "Questions Pending Clarification"
+            </constraints>
           claude_args: |
             --model "claude-opus-4-5-20251101"
             --allowedTools "Read,Write,Edit,Bash(git:*),Bash(gh:*)"
-

@@ -1,8 +1,32 @@
-name: Step 3-3 AI 任务拆分修订
+name: Step 3-3 AI 任务拆分修订 (reusable)
 
 on:
-  issue_comment:
-    types: [created]
+  workflow_call:
+    inputs:
+      repository:
+        type: string
+        required: true
+        description: "Caller repo full name, e.g. org/repo"
+      pr_number:
+        type: number
+        required: true
+        description: "Pull request number"
+      comment_body:
+        type: string
+        required: true
+        description: "Comment body with review feedback"
+      bot_name:
+        type: string
+        required: false
+        default: ""
+        description: "Bot name for command detection"
+    secrets:
+      CALLER_GITHUB_TOKEN:
+        required: true
+      ANTHROPIC_API_KEY:
+        required: true
+      AI_PROXY_GATEWAY_URL:
+        required: true
 
 permissions:
   id-token: write
@@ -13,7 +37,6 @@ permissions:
 
 jobs:
   claude-revise:
-    if: contains(github.event.comment.body, format('@{0}', vars.BOT_NAME)) && !contains(github.event.comment.body, '/review')
     runs-on:
       group: ai-coding-group
     steps:
@@ -23,11 +46,10 @@ jobs:
         env:
           EXPECTED_LABEL: ai-task-breakdown
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
-            const prNumber = context.issue.number;
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
+            const prNumber = ${{ inputs.pr_number }};
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
             const expectedLabel = process.env.EXPECTED_LABEL;
 
             const { data: pr } = await github.rest.pulls.get({
@@ -108,19 +130,22 @@ jobs:
         if: steps.validate_stage.outputs.should_run == 'true'
         uses: actions/checkout@v4
         with:
+          repository: ${{ inputs.repository }}
           fetch-depth: 0
+          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
       - name: Get PR details
         id: pr_details
         if: steps.validate_stage.outputs.should_run == 'true'
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
             const pr = await github.rest.pulls.get({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.issue.number
+              owner,
+              repo,
+              pull_number: ${{ inputs.pr_number }}
             });
             core.setOutput('branch', pr.data.head.ref);
             core.setOutput('base_branch', pr.data.base.ref);
@@ -158,74 +183,74 @@ jobs:
           track_progress: true
           prompt: |
             You are a senior technical lead responsible for revising Task Breakdown Documents based on user review comments and committing changes.
-            
+
             <role>
             - Execute each step in the workflow strictly in order
             - Output a clear error message and terminate when encountering errors or stop conditions
             - All revisions must be justified based on review comments or original requirements
             </role>
-            
+
             <context>
             User Review Comments:
-            ${{ github.event.comment.body }}
-            
+            ${{ inputs.comment_body }}
+
             Issue Number:
-            ${{ github.event.issue.number }}
-            
+            ${{ inputs.pr_number }}
+
             Target Branch:
             auto/tasks-issue-${{ steps.pr_details.outputs.issue_number }}
-            
+
             Target Document Path:
             docs/tasks/issue-${{ steps.pr_details.outputs.issue_number }}.md
             </context>
-            
+
             <workflow>
             Execute the following steps in order. If any step fails, output the error reason and stop:
-            
+
             ## Phase 1: Prerequisites
-            
+
             1. Use the date tool to get the current time and record it in the revision log.
-            
+
             2. Use the git tool to check if the target branch exists.
                - If it does not exist: Output "Error: Target branch does not exist. Terminating execution." and stop.
                - If it exists: Proceed to the next step.
-            
+
             3. Use the git tool to switch to the target branch.
-            
+
             4. Use a bash command to check if the target document exists.
                - If it does not exist: Output "Error: Task breakdown document does not exist. Terminating execution." and stop.
                - If it exists: Proceed to the next step.
-            
+
             ## Phase 2: Document Revision
-            
+
             1. Use the Read tool to read the complete contents of the target document.
-            
+
             2. Analyze each review comment to determine what needs revision:
                - For explicit modification suggestions: Directly revise the corresponding section
                - For questions requiring clarification: Add to the "Questions Pending Clarification" section
                - For infeasible suggestions: Note the reason in the revision summary
-            
+
             3. Follow these principles when making revisions:
                - Preserve the original document structure and section order
                - Ensure revised content remains consistent with the overall document
                - Each revision should be traceable to a specific review comment
-            
+
             ## Phase 3: Commit Changes
-            
+
             1. Use the Write tool to write the complete revised document to the target document path.
-            
+
             2. Use the git tool to commit changes with the following commit message format:
                ```
                docs: modify tasks for issue ${{ steps.pr_details.outputs.issue_number }}
                ```
-            
+
             3. Use the `git` tool to push your changes.
 
             ## Phase 4: Follow-up Communication
 
             1. If there are still questions pending clarification, use the gh tool to comment all questions pending clarification on the PR.
             </workflow>
-            
+
             <constraints>
             - Do not delete or rename existing sections
             - Do not modify content unrelated to review comments
@@ -234,4 +259,3 @@ jobs:
           claude_args: |
             --model "claude-opus-4-5-20251101"
             --allowedTools "Read,Write,Edit,Bash(git:*),Bash(gh:*)"
-
