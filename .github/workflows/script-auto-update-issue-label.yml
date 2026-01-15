@@ -42,7 +42,6 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            const prBody = `${{ inputs.pr_body }}`;
             const prTitle = `${{ inputs.pr_title }}`;
 
             // 从 PR 标题或正文中提取 issue 编号
@@ -64,23 +63,12 @@ jobs:
               }
             }
 
-            // 如果标题没找到，再从正文查找
-            if (!issueNumber) {
-              for (const pattern of patterns) {
-                const matches = [...prBody.matchAll(pattern)];
-                if (matches.length > 0) {
-                  issueNumber = matches[0][1];
-                  break;
-                }
-              }
-            }
-
             if (issueNumber) {
               console.log(`Found issue number: ${issueNumber}`);
               core.setOutput('issue_number', issueNumber);
               core.setOutput('has_issue', 'true');
             } else {
-              console.log('No issue number found in PR title or body');
+              console.log('No issue number found in PR title');
               core.setOutput('has_issue', 'false');
             }
 
