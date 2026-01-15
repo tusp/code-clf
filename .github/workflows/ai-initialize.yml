@@ -96,50 +96,53 @@ jobs:
                 "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": 1
               }
             }
+          track_progress: true
           prompt: "/init"
           claude_args: |
             --allowedTools "Read,Write,Edit,Bash(grep:*)"
 
-      - name: Check Changes
-        id: check_changes
+      - name: Deliverable Submission
         if: steps.check_empty.outputs.is_empty == 'false'
-        run: |
-          if [ -n "$(git status --porcelain)" ]; then
-            echo "has_changes=true" >> $GITHUB_OUTPUT
-          else
-            echo "has_changes=false" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Push Changes
-        if: steps.check_empty.outputs.is_empty == 'false' && steps.check_changes.outputs.has_changes == 'true'
-        env:
-          ISSUE_NUMBER: ${{ inputs.issue_number }}
-        run: |
-          git add .
-          git commit -m "docs: initialize CLAUDE.md for issue #$ISSUE_NUMBER"
-          git push origin "$BRANCH_NAME"
-
-      - name: Create Pull Request
-        if: steps.check_empty.outputs.is_empty == 'false' && steps.check_changes.outputs.has_changes == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.CALLER_GITHUB_TOKEN }}
-          ISSUE_NUMBER: ${{ inputs.issue_number }}
-        run: |
-          gh pr create \
-            --title "docs: Initialize CLAUDE.md (Issue #$ISSUE_NUMBER)" \
-            --body "Generated CLAUDE.md by AI Init workflow. Closes #$ISSUE_NUMBER" \
-            --head "$BRANCH_NAME"
-
-      - name: Notify No Changes
-        if: steps.check_empty.outputs.is_empty == 'false' && steps.check_changes.outputs.has_changes == 'false'
-        uses: actions/github-script@v7
+        uses: anthropics/claude-code-action@v1.0.23
         with:
-          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
-          script: |
-            const [owner, repo] = "${{ inputs.repository }}".split("/");
-            await github.rest.issues.createComment({
-              owner,
-              repo,
-              issue_number: ${{ inputs.issue_number }},
-              body: "AI Init completed but no changes were detected. Skipping PR creation."
-            })
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          settings: |
+            {
+              "env": {
+                "ANTHROPIC_BASE_URL": "${{ secrets.AI_PROXY_GATEWAY_URL }}",
+                "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": 1
+              }
+            }
+          track_progress: true
+          prompt: |
+            <task>
+            ### Phase 1: Update README
+            1. Use the `edit` tool to update README according to CLAUDE.md
+              - If CLAUDE.md not exist, stop immediately and output an error message with the reason.
+            
+            ### Phase 2: Commit and push changes
+            1. Use the `git` tool to commit the changes following `docs(ai): update readme`.
+            2. Use the `git` tool to push your changes.
+            
+            ### Phase 3: Create Pull Request
+            1. Use the `gh pr` tool to create or update a Pull Request:
+               - Source branch: `feature/ai-init-${{ inputs.issue_number }}`
+               - Target branch: `master`
+               - If PR exists: Update the description.
+               - If PR does not exist: Create a new PR following [Pull Request Template].
+               - **If permission denied**: Stop immediately and output an error message with the reason.
+            </task>
+            
+            <pr_template>
+            ### Pull Request Template
+            **Title**: `[AI] README 文档更新`
+            
+            **Description**:
+            ```markdown
+            ## 任务总结
+            [简述 README 更新内容]
+            ```
+            </pr_template>
+          claude_args: |
+            --model "claude-sonnet-4-5-20250929"
+            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(gh pr:*)"
