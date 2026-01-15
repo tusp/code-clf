@@ -1,8 +1,29 @@
-name: Step 0 AI 初始化
+name: Step 0 AI 初始化 (reusable)
 
 on:
-  issues:
-    types: [labeled]
+  workflow_call:
+    inputs:
+      repository:
+        type: string
+        required: true
+        description: "Caller repo full name, e.g. org/repo"
+      issue_number:
+        type: number
+        required: true
+        description: "Issue number in caller repo"
+      ref:
+        type: string
+        required: false
+        default: ""
+        description: "Optional git ref to checkout (branch/tag/sha). Empty means default."
+    secrets:
+      # NOTE: cannot use reserved name GITHUB_TOKEN here
+      CALLER_GITHUB_TOKEN:
+        required: true
+      ANTHROPIC_API_KEY:
+        required: true
+      AI_PROXY_GATEWAY_URL:
+        required: true
 
 permissions:
   id-token: write
@@ -12,25 +33,24 @@ permissions:
 
 jobs:
   ai-initialize:
-    if: >-
-      github.event.issue != null &&
-      github.event.label.name == 'ai-init' &&
-      github.event.issue.state == 'open'
     runs-on:
       group: ai-coding-group
     timeout-minutes: 30
+
     steps:
-      - name: Checkout
+      - name: Checkout caller repository
         uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository }}
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
       - name: Check Project Empty
         id: check_empty
         run: |
-          # Check file count tracked by git
           FILE_COUNT=$(git ls-files | wc -l)
           echo "File count: $FILE_COUNT"
-          
-          # Check if any files exist
           if [ "$FILE_COUNT" -eq 0 ]; then
             echo "is_empty=true" >> $GITHUB_OUTPUT
           else
@@ -41,11 +61,13 @@ jobs:
         if: steps.check_empty.outputs.is_empty == 'true'
         uses: actions/github-script@v7
         with:
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
-            github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: ${{ inputs.issue_number }},
               body: "Project appears to be empty. Skipping initialization."
             })
 
@@ -58,7 +80,7 @@ jobs:
       - name: Create Branch
         if: steps.check_empty.outputs.is_empty == 'false'
         run: |
-          BRANCH_NAME="feature/ai-init-${{ github.event.issue.number }}"
+          BRANCH_NAME="feature/ai-init-${{ inputs.issue_number }}"
           git checkout -b "$BRANCH_NAME"
           echo "BRANCH_NAME=$BRANCH_NAME" >> $GITHUB_ENV
 
@@ -104,7 +126,7 @@ jobs:
             
             ### Phase 3: Create Pull Request
             1. Use the `gh pr` tool to create or update a Pull Request:
-               - Source branch: `feature/ai-init-${{ github.event.issue.number }}`
+               - Source branch: `feature/ai-init-${{ inputs.issue_number }}`
                - Target branch: `master`
                - If PR exists: Update the description.
                - If PR does not exist: Create a new PR following [Pull Request Template].
