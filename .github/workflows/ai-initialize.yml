@@ -6,15 +6,19 @@ on:
       repository:
         type: string
         required: true
+        description: "Caller repo full name, e.g. org/repo"
       issue_number:
         type: number
         required: true
+        description: "Issue number in caller repo"
       ref:
         type: string
         required: false
         default: ""
+        description: "Optional git ref to checkout (branch/tag/sha). Empty means default."
     secrets:
-      GITHUB_TOKEN:
+      # NOTE: cannot use reserved name GITHUB_TOKEN here
+      CALLER_GITHUB_TOKEN:
         required: true
       ANTHROPIC_API_KEY:
         required: true
@@ -32,14 +36,15 @@ jobs:
     runs-on:
       group: ai-coding-group
     timeout-minutes: 30
+
     steps:
-      - name: Checkout caller repo
+      - name: Checkout caller repository
         uses: actions/checkout@v4
         with:
           repository: ${{ inputs.repository }}
           ref: ${{ inputs.ref }}
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
       - name: Check Project Empty
         id: check_empty
@@ -56,10 +61,10 @@ jobs:
         if: steps.check_empty.outputs.is_empty == 'true'
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
             const [owner, repo] = "${{ inputs.repository }}".split("/");
-            github.rest.issues.createComment({
+            await github.rest.issues.createComment({
               owner,
               repo,
               issue_number: ${{ inputs.issue_number }},
@@ -117,7 +122,7 @@ jobs:
       - name: Create Pull Request
         if: steps.check_empty.outputs.is_empty == 'false' && steps.check_changes.outputs.has_changes == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.CALLER_GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         run: |
           gh pr create \
@@ -129,10 +134,10 @@ jobs:
         if: steps.check_empty.outputs.is_empty == 'false' && steps.check_changes.outputs.has_changes == 'false'
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
             const [owner, repo] = "${{ inputs.repository }}".split("/");
-            github.rest.issues.createComment({
+            await github.rest.issues.createComment({
               owner,
               repo,
               issue_number: ${{ inputs.issue_number }},
