@@ -145,4 +145,4 @@ jobs:
             </pr_template>
           claude_args: |
             --model "claude-sonnet-4-5-20250929"
-            --allowedTools "Read,Write,Edit,Bash(grep:*)"
+            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(gh pr:*)"
