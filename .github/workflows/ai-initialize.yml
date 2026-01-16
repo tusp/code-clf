@@ -3,58 +3,50 @@ name: Step 0 AI 初始化 (reusable)
 on:
   workflow_call:
     inputs:
-      repository:
-        type: string
-        required: true
-        description: "Caller repo full name, e.g. org/repo"
       issue_number:
+        description: 'Issue number that triggered the workflow'
+        required: true
         type: number
-        required: true
-        description: "Issue number in caller repo"
-      ref:
-        type: string
-        required: false
-        default: ""
-        description: "Optional git ref to checkout (branch/tag/sha). Empty means default."
       target_branch:
-        type: string
+        description: 'Target branch for the PR'
         required: false
-        default: "master"
-        description: "Target branch for PR"
+        type: string
+        default: 'master'
+      runner_group:
+        description: 'Runner group to use'
+        required: false
+        type: string
+        default: 'ai-coding-group'
+      timeout_minutes:
+        description: 'Timeout in minutes'
+        required: false
+        type: number
+        default: 30
     secrets:
-      CALLER_GITHUB_TOKEN:
-        required: true
       ANTHROPIC_API_KEY:
+        description: 'Anthropic API key'
         required: true
       AI_PROXY_GATEWAY_URL:
-        required: true
-
-permissions:
-  id-token: write
-  issues: write
-  contents: write
-  pull-requests: write
+        description: 'AI proxy gateway URL'
+        required: false
 
 jobs:
   ai-initialize:
     runs-on:
-      group: ai-coding-group
-    timeout-minutes: 30
-
+      group: ${{ inputs.runner_group }}
+    timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
-      - name: Checkout caller repository
+      - name: Checkout
         uses: actions/checkout@v4
-        with:
-          repository: ${{ inputs.repository }}
-          ref: ${{ inputs.ref }}
-          fetch-depth: 0
-          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
       - name: Check Project Empty
         id: check_empty
         run: |
+          # Check file count tracked by git
           FILE_COUNT=$(git ls-files | wc -l)
           echo "File count: $FILE_COUNT"
+
+          # Check if any files exist
           if [ "$FILE_COUNT" -eq 0 ]; then
             echo "is_empty=true" >> $GITHUB_OUTPUT
           else
@@ -65,21 +57,13 @@ jobs:
         if: steps.check_empty.outputs.is_empty == 'true'
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
-            const [owner, repo] = "${{ inputs.repository }}".split("/");
-            await github.rest.issues.createComment({
-              owner,
-              repo,
+            github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
               issue_number: ${{ inputs.issue_number }},
               body: "Project appears to be empty. Skipping initialization."
             })
-
-      - name: Configure Git
-        if: steps.check_empty.outputs.is_empty == 'false'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: Create Branch
         if: steps.check_empty.outputs.is_empty == 'false'
