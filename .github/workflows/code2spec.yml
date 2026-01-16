@@ -1,0 +1,754 @@
+# =============================================================================
+# SDD Code2Spec - Reusable Workflow
+# =============================================================================
+# 可复用工作流，用于生成 SDD 规格文档
+# 其他仓库可以通过 workflow_call 调用此工作流
+#
+# 使用方式:
+#   jobs:
+#     generate:
+#       uses: AICT-PoC/ai-coding-repo-template/.github/workflows/code2spec.yml@main
+#       with:
+#         target_repo: owner/repo
+#         repo_ref: master
+#       secrets: inherit
+# =============================================================================
+
+name: Code2Spec (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      target_repo:
+        description: '目标仓库 (格式: owner/repo)'
+        required: true
+        type: string
+      repo_ref:
+        description: '分支或 tag'
+        required: false
+        default: 'master'
+        type: string
+      llm_provider:
+        description: 'LLM 提供商'
+        required: false
+        default: 'anthropic'
+        type: string
+      llm_model:
+        description: 'LLM 模型'
+        required: false
+        default: 'claude-opus-4-5-20251101'
+        type: string
+      max_concurrency:
+        description: '最大并发数'
+        required: false
+        default: '5'
+        type: string
+      create_pr:
+        description: '是否创建 PR 到目标仓库'
+        required: false
+        default: true
+        type: boolean
+      commit_to_branch:
+        description: '是否直接 commit 到当前分支'
+        required: false
+        default: false
+        type: boolean
+      extra_ignore_dirs:
+        description: '额外忽略的目录 (JSON数组格式)'
+        required: false
+        default: '[]'
+        type: string
+      workflow_version:
+        description: 'spec_gen_workflow 版本'
+        required: false
+        default: '1.0.0'
+        type: string
+      milestone_context_urls:
+        description: 'Milestone上下文文件URL列表 (JSON数组)'
+        required: false
+        default: '[]'
+        type: string
+      predefined_specs_repo:
+        description: '预定义Spec文件仓库 (格式: owner/repo[@ref])'
+        required: false
+        default: ''
+        type: string
+      # 用于反馈的可选参数
+      caller_repo:
+        description: '调用方仓库 (用于评论反馈)'
+        required: false
+        default: ''
+        type: string
+      issue_number:
+        description: 'Issue 编号 (用于评论反馈)'
+        required: false
+        default: ''
+        type: string
+      pr_number:
+        description: 'PR 编号 (用于评论反馈)'
+        required: false
+        default: ''
+        type: string
+    secrets:
+      GH_PAT:
+        required: true
+      ANTHROPIC_API_KEY:
+        required: false
+      OPENAI_API_KEY:
+        required: false
+      ANTHROPIC_BASE_URL:
+        required: false
+      ANTHROPIC_MODEL:
+        required: false
+    outputs:
+      success:
+        description: '是否成功生成'
+        value: ${{ jobs.generate.outputs.success }}
+      feature_count:
+        description: 'Feature 数量'
+        value: ${{ jobs.generate.outputs.feature_count }}
+      biz_count:
+        description: 'Biz Spec 数量'
+        value: ${{ jobs.generate.outputs.biz_count }}
+      tech_count:
+        description: 'Tech Spec 数量'
+        value: ${{ jobs.generate.outputs.tech_count }}
+      pr_url:
+        description: '创建的 PR URL'
+        value: ${{ jobs.generate.outputs.pr_url }}
+      commit_sha:
+        description: '提交的 Commit SHA'
+        value: ${{ jobs.generate.outputs.commit_sha }}
+
+jobs:
+  generate:
+    name: Generate Specs
+    runs-on: code2spec
+    environment: sdd-migrate-env
+    timeout-minutes: 60
+    outputs:
+      success: ${{ steps.generate.outputs.success }}
+      feature_count: ${{ steps.generate.outputs.feature_count }}
+      biz_count: ${{ steps.generate.outputs.biz_count }}
+      tech_count: ${{ steps.generate.outputs.tech_count }}
+      pr_url: ${{ steps.create-pr.outputs.pr_url }}
+      commit_sha: ${{ steps.commit-to-branch.outputs.commit_sha }}
+
+    steps:
+      - name: Checkout workflow repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install spec_gen_workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m pip install --upgrade pip
+
+          VERSION="${{ inputs.workflow_version }}"
+          WHEEL_NAME="spec_gen_workflow-${VERSION}-py3-none-any.whl"
+
+          echo "::group::Installing spec_gen_workflow v${VERSION}"
+          echo "📦 Downloading from GitHub Release..."
+
+          gh release download "v${VERSION}" \
+            --repo "${{ github.repository }}" \
+            --pattern "${WHEEL_NAME}" \
+            --dir /tmp
+
+          pip install "/tmp/${WHEEL_NAME}[all]"
+
+          echo "::endgroup::"
+
+          python -c "import spec_gen_workflow; print(f'✅ Installed spec_gen_workflow v{spec_gen_workflow.__version__}')"
+
+      - name: Parse repo info
+        id: repo-info
+        run: |
+          REPO="${{ inputs.target_repo }}"
+          OWNER=$(echo $REPO | cut -d'/' -f1)
+          NAME=$(echo $REPO | cut -d'/' -f2)
+          echo "owner=$OWNER" >> $GITHUB_OUTPUT
+          echo "name=$NAME" >> $GITHUB_OUTPUT
+          echo "safe_name=${OWNER}_${NAME}" >> $GITHUB_OUTPUT
+
+      - name: Clone target repository
+        run: |
+          set -e
+          REPO_REF="${{ inputs.repo_ref }}"
+          echo "📥 Cloning ${{ inputs.target_repo }} (branch: $REPO_REF)..."
+
+          if ! git clone --branch "$REPO_REF" \
+            https://x-access-token:${{ secrets.GH_PAT }}@github.com/${{ inputs.target_repo }}.git \
+            target_repo 2>&1; then
+            echo "❌ Failed to clone repository. Please check:"
+            echo "   - GH_PAT secret has access to ${{ inputs.target_repo }}"
+            echo "   - Repository exists and branch '$REPO_REF' exists"
+            exit 1
+          fi
+
+          if [ ! -d "target_repo" ] || [ -z "$(ls -A target_repo 2>/dev/null)" ]; then
+            echo "❌ Repository cloned but appears empty!"
+            exit 1
+          fi
+
+          echo "✅ Successfully cloned $(find target_repo -type f | wc -l | tr -d ' ') files"
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+
+      - name: Debug - Check repository content
+        run: |
+          echo "📁 Repository content:"
+          ls -la target_repo/
+          echo ""
+          echo "📊 File count:"
+          find target_repo -type f | wc -l
+
+      - name: Download milestone context files
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          mkdir -p milestone_context
+          URLS='${{ inputs.milestone_context_urls }}'
+
+          if [ "$URLS" != "[]" ] && [ -n "$URLS" ]; then
+            echo "📥 Downloading milestone context files..."
+            INDEX=0
+            echo "$URLS" | jq -r '.[]' | while read -r URL; do
+              if [ -n "$URL" ]; then
+                FILENAME=$(basename "$URL")
+                if echo "$URL" | grep -q "github.com"; then
+                  RAW_URL=$(echo "$URL" | sed 's|github.com|raw.githubusercontent.com|' | sed 's|/blob/|/|')
+                  echo "  Downloading: $FILENAME (from GitHub)"
+                  curl -sL -H "Authorization: token $GH_TOKEN" -o "milestone_context/${INDEX}_${FILENAME}" "$RAW_URL"
+                else
+                  echo "  Downloading: $FILENAME"
+                  curl -sL -o "milestone_context/${INDEX}_${FILENAME}" "$URL"
+                fi
+                INDEX=$((INDEX + 1))
+              fi
+            done
+            echo "✅ Downloaded $(ls milestone_context | wc -l) files"
+            ls -la milestone_context/
+          else
+            echo "ℹ️ No milestone context URLs provided"
+          fi
+
+      - name: Download schemas from aict-spec-schema
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          echo "📥 Downloading schemas from AICT-PoC/aict-spec-schema..."
+
+          git clone --depth 1 --filter=blob:none --sparse \
+            https://x-access-token:${GH_TOKEN}@github.com/AICT-PoC/aict-spec-schema.git \
+            _schema_repo
+
+          cd _schema_repo
+          git sparse-checkout set .schemas
+          cd ..
+
+          if [ -d "_schema_repo/.schemas" ]; then
+            cp -r _schema_repo/.schemas .schemas
+            echo "✅ Downloaded schemas successfully"
+            ls -la .schemas/
+          else
+            echo "❌ Failed to download schemas - .schemas directory not found"
+            exit 1
+          fi
+
+          rm -rf _schema_repo
+
+      - name: Download predefined specs
+        if: inputs.predefined_specs_repo != ''
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          echo "📥 Downloading predefined specs from ${{ inputs.predefined_specs_repo }}..."
+
+          REPO_INPUT="${{ inputs.predefined_specs_repo }}"
+          if [[ "$REPO_INPUT" == *"@"* ]]; then
+            REPO_PATH="${REPO_INPUT%@*}"
+            REPO_REF="${REPO_INPUT#*@}"
+          else
+            REPO_PATH="$REPO_INPUT"
+            REPO_REF="main"
+          fi
+
+          echo "  Repository: $REPO_PATH"
+          echo "  Reference: $REPO_REF"
+
+          git clone --depth 1 --branch "$REPO_REF" \
+            https://x-access-token:${GH_TOKEN}@github.com/${REPO_PATH}.git \
+            _predefined_specs_repo
+
+          mkdir -p predefined_specs
+
+          for SPEC_TYPE in constitution project ai_config; do
+            if [ -f "_predefined_specs_repo/.sdd/specs/${SPEC_TYPE}.yaml" ]; then
+              cp "_predefined_specs_repo/.sdd/specs/${SPEC_TYPE}.yaml" "predefined_specs/${SPEC_TYPE}.yaml"
+              echo "  ✅ Found ${SPEC_TYPE}.yaml in .sdd/specs/"
+            elif [ -f "_predefined_specs_repo/${SPEC_TYPE}.yaml" ]; then
+              cp "_predefined_specs_repo/${SPEC_TYPE}.yaml" "predefined_specs/${SPEC_TYPE}.yaml"
+              echo "  ✅ Found ${SPEC_TYPE}.yaml in root"
+            else
+              echo "  ℹ️ ${SPEC_TYPE}.yaml not found"
+            fi
+          done
+
+          echo ""
+          echo "📂 Downloaded predefined specs:"
+          ls -la predefined_specs/
+
+          rm -rf _predefined_specs_repo
+
+      - name: Create config
+        run: |
+          EXTRA_IGNORE_DIRS=$(echo '${{ inputs.extra_ignore_dirs }}' | jq -r '.[] | "          - \"" + . + "\""' 2>/dev/null || echo "")
+
+          CONTEXT_FILES=""
+          if [ -d "milestone_context" ] && [ "$(ls -A milestone_context 2>/dev/null)" ]; then
+            CONTEXT_FILES=$(ls -1 milestone_context/* 2>/dev/null | while read -r f; do
+              echo "            - \"$(pwd)/$f\""
+            done)
+          fi
+
+          PREDEFINED_CONSTITUTION="null"
+          PREDEFINED_PROJECT="null"
+          PREDEFINED_AI_CONFIG="null"
+          if [ -d "predefined_specs" ]; then
+            if [ -f "predefined_specs/constitution.yaml" ]; then
+              PREDEFINED_CONSTITUTION="\"$(pwd)/predefined_specs/constitution.yaml\""
+            fi
+            if [ -f "predefined_specs/project.yaml" ]; then
+              PREDEFINED_PROJECT="\"$(pwd)/predefined_specs/project.yaml\""
+            fi
+            if [ -f "predefined_specs/ai_config.yaml" ]; then
+              PREDEFINED_AI_CONFIG="\"$(pwd)/predefined_specs/ai_config.yaml\""
+            fi
+          fi
+
+          REPO_PATH="$(pwd)/target_repo"
+          OUTPUT_DIR="$(pwd)/output"
+          SCHEMAS_DIR="$(pwd)/.schemas"
+
+          cat > workflow_config.yaml << EOF
+          # =============================================================================
+          # SDD Spec Gen Workflow - Configuration
+          # =============================================================================
+
+          repo_path: "${REPO_PATH}"
+          output_dir: "${OUTPUT_DIR}"
+          schemas_dir: "${SCHEMAS_DIR}"
+
+          llm:
+            provider: ${{ inputs.llm_provider }}
+            model: ${{ inputs.llm_model }}
+            max_tokens: 160000
+            temperature: 0.1
+            timeout: 300
+
+          generation:
+            max_retries: 5
+            max_react_retries: 5
+            context_max_tokens: 160000
+            fallback_to_template: true
+
+          parallel:
+            enabled: true
+            max_concurrency: ${{ inputs.max_concurrency }}
+
+          rate_limit:
+            rpm: 10000
+            tpm: 10000000
+            budget_limit: null
+
+          execution:
+            human_checkpoint: false
+            persist: true
+            checkpoint_db: null
+
+          repo_analyzer:
+            extra_ignore_dirs:
+              - ".idea"
+              - ".ruff_cache"
+              - ".run"
+              - ".sdd"
+              - ".vscode"
+              - "migrations"
+              - "tests"
+          ${EXTRA_IGNORE_DIRS}
+            exclude_ignore_dirs: []
+            ignore_dirs: null
+
+          feature_extraction:
+            max_features: 50
+            priority_threshold: 5
+            llm_refinement: true
+            min_coverage_rate: 0.99
+            max_react_retries: 3
+
+          milestone:
+            context_files:
+          ${CONTEXT_FILES}
+            max_milestones: 20
+
+          validation:
+            schema_validation: true
+            cross_reference_check: true
+            fail_on_warning: false
+
+          predefined_specs:
+            constitution: ${PREDEFINED_CONSTITUTION}
+            project: ${PREDEFINED_PROJECT}
+            ai_config: ${PREDEFINED_AI_CONFIG}
+          EOF
+
+      - name: Run spec_gen_workflow
+        id: generate
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          BASE_URL="${{ secrets.ANTHROPIC_BASE_URL }}"
+          if [ -n "$BASE_URL" ]; then
+            if echo "$BASE_URL" | grep -qE '^https?://'; then
+              export ANTHROPIC_BASE_URL="$BASE_URL"
+              echo "✅ Using custom ANTHROPIC_BASE_URL: ${BASE_URL:0:30}..."
+            else
+              echo "⚠️ ANTHROPIC_BASE_URL is set but missing http(s):// protocol, using default API endpoint"
+            fi
+          else
+            echo "ℹ️ ANTHROPIC_BASE_URL not set, using default API endpoint"
+          fi
+
+          MODEL="${{ secrets.ANTHROPIC_MODEL }}"
+          if [ -n "$MODEL" ]; then
+            export ANTHROPIC_MODEL="$MODEL"
+            echo "✅ Using ANTHROPIC_MODEL from secrets: $MODEL"
+          fi
+
+          echo ""
+          echo "📋 Workflow config:"
+          cat workflow_config.yaml
+
+          set -e
+          echo "::group::Running spec_gen_workflow for ${{ inputs.target_repo }}"
+
+          spec-gen \
+            target_repo \
+            --config workflow_config.yaml \
+            --max-concurrency ${{ inputs.max_concurrency }} 2>&1 | tee spec_gen_output.log
+
+          echo "::endgroup::"
+
+          echo "📁 Output directory structure:"
+          ls -la output/ 2>/dev/null || echo "output/ does not exist"
+          echo ""
+
+          SPECS_DIR=""
+          if [ -d "output/.specs" ]; then
+            SPECS_DIR="output/.specs"
+          elif [ -d "output/features" ]; then
+            SPECS_DIR="output"
+          fi
+
+          if [ -n "$SPECS_DIR" ]; then
+            echo "success=true" >> $GITHUB_OUTPUT
+            echo "specs_dir=$SPECS_DIR" >> $GITHUB_OUTPUT
+            echo "✅ Found specs in: $SPECS_DIR"
+
+            FEATURE_COUNT=$(find "$SPECS_DIR/features" -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')
+            FEATURE_COUNT=$((FEATURE_COUNT - 1))
+            BIZ_COUNT=$(find "$SPECS_DIR/features" -name 'biz.yaml' 2>/dev/null | wc -l | tr -d ' ')
+            TECH_COUNT=$(find "$SPECS_DIR/features" -name 'tech.yaml' 2>/dev/null | wc -l | tr -d ' ')
+            echo "feature_count=$FEATURE_COUNT" >> $GITHUB_OUTPUT
+            echo "biz_count=$BIZ_COUNT" >> $GITHUB_OUTPUT
+            echo "tech_count=$TECH_COUNT" >> $GITHUB_OUTPUT
+          else
+            echo "success=false" >> $GITHUB_OUTPUT
+            echo "❌ No specs directory found in output/"
+            ls -laR output/ 2>/dev/null | head -50
+          fi
+
+      - name: Upload specs artifact
+        if: steps.generate.outputs.success == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdd-specs-${{ steps.repo-info.outputs.safe_name }}
+          path: ${{ steps.generate.outputs.specs_dir }}/
+          retention-days: 30
+
+      - name: Upload spec-gen output log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdd-output-log-${{ steps.repo-info.outputs.safe_name }}
+          path: spec_gen_output.log
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Add to summary
+        if: always()
+        run: |
+          echo "## ${{ inputs.target_repo }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ steps.generate.outputs.success }}" == "true" ]; then
+            echo "✅ **Success**" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+
+            echo "### 📊 Generation Stats" >> $GITHUB_STEP_SUMMARY
+            echo "| Metric | Value |" >> $GITHUB_STEP_SUMMARY
+            echo "|--------|-------|" >> $GITHUB_STEP_SUMMARY
+            echo "| Features | ${{ steps.generate.outputs.feature_count }} |" >> $GITHUB_STEP_SUMMARY
+            echo "| Biz Specs | ${{ steps.generate.outputs.biz_count }} |" >> $GITHUB_STEP_SUMMARY
+            echo "| Tech Specs | ${{ steps.generate.outputs.tech_count }} |" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+
+            if [ -f "spec_gen_output.log" ]; then
+              echo "### Validation Results" >> $GITHUB_STEP_SUMMARY
+              echo "" >> $GITHUB_STEP_SUMMARY
+              echo '```' >> $GITHUB_STEP_SUMMARY
+              awk '
+                /5\. Validation/ {start = 1}
+                /LLM Usage Summary/ {start = 0}
+                start {
+                  gsub(/\x1b\[[0-9;]*m/, "")
+                  gsub(/\[([0-9]+;?)+m/, "")
+                  gsub(/\[0m/, "")
+                  gsub(/^\[[0-9]{2}:[0-9]{2}:[0-9]{2}\] /, "")
+                  gsub(/\[Validator\] /, "")
+                  if (/^[[:space:]]*=+[[:space:]]*$/) next
+                  if (/^[[:space:]]*$/) next
+                  print
+                }
+              ' spec_gen_output.log >> $GITHUB_STEP_SUMMARY
+              echo '```' >> $GITHUB_STEP_SUMMARY
+              echo "" >> $GITHUB_STEP_SUMMARY
+
+              echo "### LLM Usage Summary" >> $GITHUB_STEP_SUMMARY
+              echo "" >> $GITHUB_STEP_SUMMARY
+              echo '```' >> $GITHUB_STEP_SUMMARY
+              awk '
+                /LLM Usage Summary/ {start = 1; content = ""}
+                start {
+                  gsub(/\x1b\[[0-9;]*m/, "")
+                  gsub(/\[([0-9]+;?)+m/, "")
+                  gsub(/\[0m/, "")
+                  gsub(/^\[[0-9]{2}:[0-9]{2}:[0-9]{2}\] /, "")
+                  content = content $0 "\n"
+                }
+                /Workflow Completed|WORKFLOW COMPLETED/ {start = 0}
+                END {printf "%s", content}
+              ' spec_gen_output.log >> $GITHUB_STEP_SUMMARY
+              echo '```' >> $GITHUB_STEP_SUMMARY
+              echo "" >> $GITHUB_STEP_SUMMARY
+            else
+              echo "spec_gen_output.log not found" >> $GITHUB_STEP_SUMMARY
+              echo "" >> $GITHUB_STEP_SUMMARY
+            fi
+          else
+            echo "❌ **Failed**" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+      # =========================================================================
+      # 结果处理: Commit 到 PR 分支
+      # =========================================================================
+      - name: Commit specs to PR branch
+        id: commit-to-branch
+        if: |
+          inputs.commit_to_branch == true &&
+          steps.generate.outputs.success == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          cd target_repo
+
+          git config user.name "sdd-migrate[bot]"
+          git config user.email "sdd-migrate[bot]@users.noreply.github.com"
+
+          SPECS_DIR="../${{ steps.generate.outputs.specs_dir }}"
+          mkdir -p .sdd/specs
+          cp -r "$SPECS_DIR"/* .sdd/specs/
+          echo "✅ Copied specs from $SPECS_DIR to .sdd/specs/"
+
+          git add .sdd/specs/
+
+          # 检查是否有变化
+          if git diff --staged --quiet; then
+            echo "ℹ️ No changes to commit"
+            echo "committed=false" >> $GITHUB_OUTPUT
+          else
+            git commit -m "chore: add SDD specs [AI-generated]" \
+              --trailer "Generated-by: AI (${{ inputs.llm_provider }}/${{ inputs.llm_model }})" \
+              --trailer "Workflow-run: ${{ github.run_id }}"
+
+            git push
+
+            COMMIT_SHA=$(git rev-parse HEAD)
+            echo "committed=true" >> $GITHUB_OUTPUT
+            echo "commit_sha=$COMMIT_SHA" >> $GITHUB_OUTPUT
+            echo "✅ Committed specs: $COMMIT_SHA"
+          fi
+
+      # =========================================================================
+      # 结果处理: 创建新 PR
+      # =========================================================================
+      - name: Create PR to target repo
+        id: create-pr
+        if: |
+          inputs.create_pr == true &&
+          steps.generate.outputs.success == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          cd target_repo
+
+          git config user.name "sdd-migrate[bot]"
+          git config user.email "sdd-migrate[bot]@users.noreply.github.com"
+
+          BRANCH="sdd/specs-$(date +%Y%m%d-%H%M%S)"
+          echo "branch=$BRANCH" >> $GITHUB_OUTPUT
+          git checkout -b $BRANCH
+
+          SPECS_DIR="../${{ steps.generate.outputs.specs_dir }}"
+          mkdir -p .sdd/specs
+          cp -r "$SPECS_DIR"/* .sdd/specs/
+          echo "✅ Copied specs from $SPECS_DIR to .sdd/specs/"
+
+          git add .sdd/specs/
+          git commit -m "chore: add SDD specs [AI-generated]" \
+            --trailer "Generated-by: AI (${{ inputs.llm_provider }}/${{ inputs.llm_model }})" \
+            --trailer "Workflow-run: ${{ github.run_id }}"
+
+          git push -u origin $BRANCH
+
+          # 获取目标仓库的默认分支
+          DEFAULT_BRANCH=$(gh repo view ${{ inputs.target_repo }} --json defaultBranchRef --jq '.defaultBranchRef.name')
+          echo "default_branch=$DEFAULT_BRANCH" >> $GITHUB_OUTPUT
+          echo "📌 Target repo default branch: $DEFAULT_BRANCH"
+
+          LOG_FILE="../spec_gen_output.log"
+          VALIDATION_SECTION=""
+          if [ -f "$LOG_FILE" ]; then
+            VALIDATION_OUTPUT=$(awk '
+              /\[NODE START\] Validator: 5\. Validation/ {start = 1}
+              start {
+                sub(/^\[[0-9]{2}:[0-9]{2}:[0-9]{2}\] /, "");
+                sub(/^\[Validator\] (INFO|DETAIL|SUCCESS|WARNING|ERROR): ?/, "");
+                sub(/^\[NODE (START|DONE)\] /, "");
+                print
+              }
+            ' "$LOG_FILE")
+
+            if [ -n "$VALIDATION_OUTPUT" ]; then
+              VALIDATION_SECTION="### Validation Results
+          \`\`\`
+          ${VALIDATION_OUTPUT}
+          \`\`\`
+          "
+            fi
+          fi
+
+          PR_URL=$(gh pr create \
+            --repo ${{ inputs.target_repo }} \
+            --base "$DEFAULT_BRANCH" \
+            --title "chore: Add SDD Specs" \
+            --body "## SDD Specs Generated
+
+          This PR adds SDD specification files generated by [sdd-migrate](${{ github.server_url }}/${{ github.repository }}).
+
+          ### Summary
+          | Type | Count |
+          |------|-------|
+          | Features | ${{ steps.generate.outputs.feature_count }} |
+          | Biz Specs | ${{ steps.generate.outputs.biz_count }} |
+          | Tech Specs | ${{ steps.generate.outputs.tech_count }} |
+
+          ${VALIDATION_SECTION}
+
+          ### Generated Files
+          \`\`\`
+          .sdd/specs/
+          ├── constitution.yaml
+          ├── project.yaml
+          ├── ai_config.yaml
+          └── features/
+              └── feature-xxx/
+                  ├── biz.yaml
+                  └── tech.yaml
+          \`\`\`
+
+          ### Workflow Details
+          - **Run**: [${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+          - **LLM**: ${{ inputs.llm_provider }} / ${{ inputs.llm_model }}
+          - **Source Branch**: \`${{ inputs.repo_ref }}\`
+          ")
+
+          echo "pr_url=$PR_URL" >> $GITHUB_OUTPUT
+          echo "✅ PR created: $PR_URL"
+
+      # =========================================================================
+      # 反馈: 评论到调用方的 Issue/PR
+      # =========================================================================
+      - name: Comment on caller Issue/PR
+        if: |
+          always() &&
+          inputs.caller_repo != '' &&
+          (inputs.issue_number != '' || inputs.pr_number != '')
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          CALLER_REPO="${{ inputs.caller_repo }}"
+          ISSUE_NUMBER="${{ inputs.issue_number }}"
+          PR_NUMBER="${{ inputs.pr_number }}"
+
+          if [ "${{ steps.generate.outputs.success }}" == "true" ]; then
+            BODY="## ✅ SDD Specs Generated Successfully
+
+          | Metric | Value |
+          |--------|-------|
+          | Features | ${{ steps.generate.outputs.feature_count }} |
+          | Biz Specs | ${{ steps.generate.outputs.biz_count }} |
+          | Tech Specs | ${{ steps.generate.outputs.tech_count }} |
+
+          "
+            if [ "${{ steps.commit-to-branch.outputs.committed }}" == "true" ]; then
+              BODY="${BODY}📝 **Committed to branch**: \`${{ steps.commit-to-branch.outputs.commit_sha }}\`
+          "
+            fi
+            if [ -n "${{ steps.create-pr.outputs.pr_url }}" ]; then
+              BODY="${BODY}🔗 **PR Created**: ${{ steps.create-pr.outputs.pr_url }}
+          "
+            fi
+
+            BODY="${BODY}
+          📦 [Download Artifacts](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
+          else
+            BODY="## ❌ SDD Specs Generation Failed
+
+          Please check the [workflow logs](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) for details."
+          fi
+
+          if [ -n "$PR_NUMBER" ]; then
+            gh pr comment "$PR_NUMBER" --repo "$CALLER_REPO" --body "$BODY"
+          elif [ -n "$ISSUE_NUMBER" ]; then
+            gh issue comment "$ISSUE_NUMBER" --repo "$CALLER_REPO" --body "$BODY"
+          fi
+
+      - name: Add PR/Commit to summary
+        if: steps.create-pr.outputs.pr_url != '' || steps.commit-to-branch.outputs.committed == 'true'
+        run: |
+          if [ -n "${{ steps.create-pr.outputs.pr_url }}" ]; then
+            echo "### Pull Request" >> $GITHUB_STEP_SUMMARY
+            echo "🔗 [${{ inputs.target_repo }}#PR](${{ steps.create-pr.outputs.pr_url }})" >> $GITHUB_STEP_SUMMARY
+          fi
+          if [ "${{ steps.commit-to-branch.outputs.committed }}" == "true" ]; then
+            echo "### Committed to Branch" >> $GITHUB_STEP_SUMMARY
+            echo "📝 Commit: \`${{ steps.commit-to-branch.outputs.commit_sha }}\`" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY

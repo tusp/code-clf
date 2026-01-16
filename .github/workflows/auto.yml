@@ -1,0 +1,579 @@
+# =============================================================================
+# SDD Code2Spec - Auto Trigger
+# =============================================================================
+# 自动触发工作流，支持多种触发方式:
+# - workflow_dispatch: 手动触发
+# - issue_comment: Issue/PR 评论 /spec-gen
+# - issues: Issue 创建 (带 code2spec 标签)
+# - pull_request: PR 创建/更新 (可选)
+#
+# 此工作流负责解析参数，然后调用 code2spec.yml 可复用工作流
+# =============================================================================
+
+name: SDD Code2Spec - Auto
+
+on:
+  # 方式1: 手动触发
+  workflow_dispatch:
+    inputs:
+      target_repos:
+        description: '目标仓库列表 (JSON数组格式，留空则使用当前仓库)'
+        required: false
+        type: string
+        default: ''
+      repo_ref:
+        description: '分支或 tag (所有 repo 统一)'
+        required: false
+        default: 'master'
+        type: string
+      llm_provider:
+        description: 'LLM 提供商'
+        required: false
+        default: 'anthropic'
+        type: string
+      llm_model:
+        description: 'LLM 模型'
+        required: false
+        default: 'claude-opus-4-5-20251101'
+        type: string
+      max_concurrency:
+        description: '最大并发数'
+        required: false
+        default: '5'
+        type: string
+      create_pr:
+        description: '是否创建 PR 到目标仓库'
+        required: false
+        default: true
+        type: boolean
+      commit_to_branch:
+        description: '是否直接 commit 到当前分支 (仅 PR 触发时有效)'
+        required: false
+        default: false
+        type: boolean
+      extra_ignore_dirs:
+        description: '额外忽略的目录 (JSON数组格式，如 ["dist", "vendor"])'
+        required: false
+        default: '[]'
+        type: string
+      workflow_version:
+        description: 'spec_gen_workflow 版本'
+        required: false
+        default: '1.0.0'
+        type: string
+      milestone_context_urls:
+        description: 'Milestone上下文文件URL列表 (JSON数组，支持GitHub raw URL)'
+        required: false
+        default: '[]'
+        type: string
+      predefined_specs_repo:
+        description: '预定义Spec文件仓库 (格式: owner/repo[@ref]，如 AICT-PoC/my-specs@main)'
+        required: false
+        default: ''
+        type: string
+
+  # 方式2: Issue/PR 评论触发 (评论 /spec-gen)
+  issue_comment:
+    types: [created]
+
+  # 方式3: Issue 创建触发 (带 code2spec 标签)
+  issues:
+    types: [opened, labeled]
+
+  # 方式4: PR 创建/更新时自动触发 (可选，默认关闭)
+  # pull_request:
+  #   types: [opened, synchronize, reopened]
+  #   paths:
+  #     - 'src/**'
+  #     - 'lib/**'
+
+jobs:
+  # ===========================================================================
+  # 检查触发条件并解析参数
+  # ===========================================================================
+  check-trigger:
+    name: Check Trigger
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+      trigger_type: ${{ steps.check.outputs.trigger_type }}
+      issue_number: ${{ steps.check.outputs.issue_number }}
+      target_repos: ${{ steps.parse.outputs.target_repos }}
+      repo_ref: ${{ steps.parse.outputs.repo_ref }}
+      pr_number: ${{ steps.parse.outputs.pr_number }}
+      pr_head_ref: ${{ steps.parse.outputs.pr_head_ref }}
+      commit_to_branch: ${{ steps.parse.outputs.commit_to_branch }}
+      llm_provider: ${{ steps.parse.outputs.llm_provider }}
+      llm_model: ${{ steps.parse.outputs.llm_model }}
+      max_concurrency: ${{ steps.parse.outputs.max_concurrency }}
+      create_pr: ${{ steps.parse.outputs.create_pr }}
+      extra_ignore_dirs: ${{ steps.parse.outputs.extra_ignore_dirs }}
+      workflow_version: ${{ steps.parse.outputs.workflow_version }}
+      milestone_context_urls: ${{ steps.parse.outputs.milestone_context_urls }}
+      predefined_specs_repo: ${{ steps.parse.outputs.predefined_specs_repo }}
+    steps:
+      - name: Check if should run
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          EVENT_NAME="${{ github.event_name }}"
+          SHOULD_RUN="false"
+          TRIGGER_TYPE=""
+          ISSUE_NUMBER=""
+
+          case "$EVENT_NAME" in
+            workflow_dispatch)
+              SHOULD_RUN="true"
+              TRIGGER_TYPE="manual"
+              echo "✅ Manual trigger via workflow_dispatch"
+              ;;
+
+            issue_comment)
+              # 检查评论是否包含 /spec-gen 命令
+              COMMENT_BODY="${{ github.event.comment.body }}"
+              IS_PR="${{ github.event.issue.pull_request != '' }}"
+
+              if echo "$COMMENT_BODY" | grep -qE '^/spec-gen'; then
+                SHOULD_RUN="true"
+                ISSUE_NUMBER="${{ github.event.issue.number }}"
+
+                if [ "$IS_PR" == "true" ]; then
+                  TRIGGER_TYPE="pr_comment"
+                  echo "✅ PR comment trigger: /spec-gen command detected"
+                else
+                  TRIGGER_TYPE="issue_comment"
+                  echo "✅ Issue comment trigger: /spec-gen command detected"
+                fi
+
+                # 添加 reaction 表示已收到命令
+                gh api \
+                  --method POST \
+                  -H "Accept: application/vnd.github+json" \
+                  /repos/${{ github.repository }}/issues/comments/${{ github.event.comment.id }}/reactions \
+                  -f content='rocket' || true
+              else
+                echo "⏭️ Skipping: not a /spec-gen command"
+              fi
+              ;;
+
+            issues)
+              # 检查 Issue 是否有 code2spec 标签
+              LABELS='${{ toJson(github.event.issue.labels.*.name) }}'
+              ISSUE_NUMBER="${{ github.event.issue.number }}"
+
+              if echo "$LABELS" | grep -q "code2spec"; then
+                SHOULD_RUN="true"
+                TRIGGER_TYPE="issue"
+                echo "✅ Issue trigger: code2spec label detected on #$ISSUE_NUMBER"
+
+                # 添加 reaction 表示已收到
+                gh api \
+                  --method POST \
+                  -H "Accept: application/vnd.github+json" \
+                  /repos/${{ github.repository }}/issues/$ISSUE_NUMBER/reactions \
+                  -f content='rocket' || true
+              else
+                echo "⏭️ Skipping: no code2spec label"
+              fi
+              ;;
+
+            pull_request)
+              SHOULD_RUN="true"
+              TRIGGER_TYPE="pr"
+              echo "✅ PR trigger: ${{ github.event.action }}"
+              ;;
+
+            *)
+              echo "⏭️ Unknown event: $EVENT_NAME"
+              ;;
+          esac
+
+          echo "should_run=$SHOULD_RUN" >> $GITHUB_OUTPUT
+          echo "trigger_type=$TRIGGER_TYPE" >> $GITHUB_OUTPUT
+          echo "issue_number=$ISSUE_NUMBER" >> $GITHUB_OUTPUT
+
+      - name: Parse parameters
+        id: parse
+        if: steps.check.outputs.should_run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TRIGGER_TYPE="${{ steps.check.outputs.trigger_type }}"
+
+          # 默认值
+          TARGET_REPOS=""
+          REPO_REF="master"
+          PR_NUMBER=""
+          PR_HEAD_REF=""
+          COMMIT_TO_BRANCH="false"
+          LLM_PROVIDER="anthropic"
+          LLM_MODEL="claude-opus-4-5-20251101"
+          MAX_CONCURRENCY="5"
+          CREATE_PR="true"
+          EXTRA_IGNORE_DIRS="[]"
+          WORKFLOW_VERSION="1.0.0"
+          MILESTONE_CONTEXT_URLS="[]"
+          PREDEFINED_SPECS_REPO=""
+
+          case "$TRIGGER_TYPE" in
+            manual)
+              # workflow_dispatch: 使用 inputs
+              TARGET_REPOS='${{ inputs.target_repos }}'
+              REPO_REF='${{ inputs.repo_ref }}'
+              COMMIT_TO_BRANCH='${{ inputs.commit_to_branch }}'
+              LLM_PROVIDER='${{ inputs.llm_provider }}'
+              LLM_MODEL='${{ inputs.llm_model }}'
+              MAX_CONCURRENCY='${{ inputs.max_concurrency }}'
+              CREATE_PR='${{ inputs.create_pr }}'
+              EXTRA_IGNORE_DIRS='${{ inputs.extra_ignore_dirs }}'
+              WORKFLOW_VERSION='${{ inputs.workflow_version }}'
+              MILESTONE_CONTEXT_URLS='${{ inputs.milestone_context_urls }}'
+              PREDEFINED_SPECS_REPO='${{ inputs.predefined_specs_repo }}'
+              ;;
+
+            pr_comment)
+              # PR 评论触发: 从 PR 获取信息，从评论解析参数
+              PR_NUMBER="${{ github.event.issue.number }}"
+
+              # 获取 PR 详细信息
+              PR_INFO=$(gh pr view "$PR_NUMBER" --repo "${{ github.repository }}" --json headRefName,headRepository)
+              PR_HEAD_REF=$(echo "$PR_INFO" | jq -r '.headRefName')
+
+              # 使用 PR 的 head branch
+              REPO_REF="$PR_HEAD_REF"
+              TARGET_REPOS='["${{ github.repository }}"]'
+              COMMIT_TO_BRANCH="true"  # PR 评论触发默认 commit 到分支
+              CREATE_PR="false"  # 不创建新 PR
+
+              # 解析评论中的参数
+              COMMENT_BODY="${{ github.event.comment.body }}"
+
+              # 解析 --model 参数
+              if echo "$COMMENT_BODY" | grep -qE -- '--model\s+(\S+)'; then
+                LLM_MODEL=$(echo "$COMMENT_BODY" | grep -oE -- '--model\s+(\S+)' | awk '{print $2}')
+              fi
+
+              # 解析 --provider 参数
+              if echo "$COMMENT_BODY" | grep -qE -- '--provider\s+(\S+)'; then
+                LLM_PROVIDER=$(echo "$COMMENT_BODY" | grep -oE -- '--provider\s+(\S+)' | awk '{print $2}')
+              fi
+
+              # 解析 --concurrency 参数
+              if echo "$COMMENT_BODY" | grep -qE -- '--concurrency\s+([0-9]+)'; then
+                MAX_CONCURRENCY=$(echo "$COMMENT_BODY" | grep -oE -- '--concurrency\s+([0-9]+)' | awk '{print $2}')
+              fi
+
+              # 解析 --no-commit 参数
+              if echo "$COMMENT_BODY" | grep -qE -- '--no-commit'; then
+                COMMIT_TO_BRANCH="false"
+              fi
+
+              # 解析 --create-pr 参数
+              if echo "$COMMENT_BODY" | grep -qE -- '--create-pr'; then
+                CREATE_PR="true"
+                COMMIT_TO_BRANCH="false"
+              fi
+
+              echo "📋 Parsed from PR comment:"
+              echo "   PR: #$PR_NUMBER"
+              echo "   Branch: $PR_HEAD_REF"
+              echo "   Model: $LLM_MODEL"
+              echo "   Commit to branch: $COMMIT_TO_BRANCH"
+              ;;
+
+            issue_comment)
+              # Issue 评论触发: 从评论解析参数
+              ISSUE_NUMBER="${{ steps.check.outputs.issue_number }}"
+              CONTENT="${{ github.event.comment.body }}"
+
+              # 解析 --repo 参数
+              if echo "$CONTENT" | grep -qE -- '--repo\s+(\S+)'; then
+                PARSED_REPO=$(echo "$CONTENT" | grep -oE -- '--repo\s+(\S+)' | awk '{print $2}')
+                TARGET_REPOS="[\"$PARSED_REPO\"]"
+              else
+                TARGET_REPOS='["${{ github.repository }}"]'
+              fi
+
+              # 解析 --branch 参数
+              if echo "$CONTENT" | grep -qE -- '--branch\s+(\S+)'; then
+                REPO_REF=$(echo "$CONTENT" | grep -oE -- '--branch\s+(\S+)' | awk '{print $2}')
+              fi
+
+              # 解析 --model 参数
+              if echo "$CONTENT" | grep -qE -- '--model\s+(\S+)'; then
+                LLM_MODEL=$(echo "$CONTENT" | grep -oE -- '--model\s+(\S+)' | awk '{print $2}')
+              fi
+
+              # 解析 --provider 参数
+              if echo "$CONTENT" | grep -qE -- '--provider\s+(\S+)'; then
+                LLM_PROVIDER=$(echo "$CONTENT" | grep -oE -- '--provider\s+(\S+)' | awk '{print $2}')
+              fi
+
+              # 解析 --concurrency 参数
+              if echo "$CONTENT" | grep -qE -- '--concurrency\s+([0-9]+)'; then
+                MAX_CONCURRENCY=$(echo "$CONTENT" | grep -oE -- '--concurrency\s+([0-9]+)' | awk '{print $2}')
+              fi
+
+              CREATE_PR="true"
+              COMMIT_TO_BRANCH="false"
+
+              # 解析 --no-pr 参数
+              if echo "$CONTENT" | grep -qE -- '--no-pr'; then
+                CREATE_PR="false"
+              fi
+
+              echo "📋 Parsed from Issue comment #$ISSUE_NUMBER:"
+              echo "   Target repos: $TARGET_REPOS"
+              echo "   Branch: $REPO_REF"
+              echo "   Model: $LLM_MODEL"
+              echo "   Create PR: $CREATE_PR"
+              ;;
+
+            issue)
+              # Issue 创建触发 (通过 issue template): 从 Issue body 解析 YAML form 字段
+              ISSUE_NUMBER="${{ steps.check.outputs.issue_number }}"
+              CONTENT="${{ github.event.issue.body }}"
+
+              # 解析 Issue Form 字段 (格式: ### 字段名\n\n值)
+              parse_form_field() {
+                local field_name="$1"
+                local content="$2"
+                echo "$content" | awk -v field="### $field_name" '
+                  $0 == field { found=1; next }
+                  found && /^###/ { found=0 }
+                  found && /^[^#]/ && !/^_No response_$/ && NF { print; exit }
+                '
+              }
+
+              # 解析目标仓库
+              PARSED_REPO=$(parse_form_field "目标仓库" "$CONTENT")
+              if [ -n "$PARSED_REPO" ] && [ "$PARSED_REPO" != "_No response_" ]; then
+                TARGET_REPOS="[\"$PARSED_REPO\"]"
+              else
+                TARGET_REPOS='["${{ github.repository }}"]'
+              fi
+
+              # 解析分支
+              PARSED_REF=$(parse_form_field "分支/Tag" "$CONTENT")
+              if [ -n "$PARSED_REF" ] && [ "$PARSED_REF" != "_No response_" ]; then
+                REPO_REF="$PARSED_REF"
+              fi
+
+              # 解析 LLM 提供商
+              PARSED_PROVIDER=$(parse_form_field "LLM 提供商" "$CONTENT")
+              if [ -n "$PARSED_PROVIDER" ] && [ "$PARSED_PROVIDER" != "_No response_" ]; then
+                LLM_PROVIDER="$PARSED_PROVIDER"
+              fi
+
+              # 解析 LLM 模型
+              PARSED_MODEL=$(parse_form_field "LLM 模型" "$CONTENT")
+              if [ -n "$PARSED_MODEL" ] && [ "$PARSED_MODEL" != "_No response_" ]; then
+                LLM_MODEL="$PARSED_MODEL"
+              fi
+
+              # 解析最大并发数
+              PARSED_CONCURRENCY=$(parse_form_field "最大并发数" "$CONTENT")
+              if [ -n "$PARSED_CONCURRENCY" ] && [ "$PARSED_CONCURRENCY" != "_No response_" ]; then
+                MAX_CONCURRENCY="$PARSED_CONCURRENCY"
+              fi
+
+              # 解析选项 (checkboxes)
+              PARSED_OPTIONS=$(parse_form_field "选项" "$CONTENT")
+              if echo "$PARSED_OPTIONS" | grep -q "\[X\] 创建 PR"; then
+                CREATE_PR="true"
+              else
+                CREATE_PR="false"
+              fi
+              COMMIT_TO_BRANCH="false"
+
+              # 解析预定义 Spec 仓库
+              PARSED_PREDEFINED=$(parse_form_field "预定义 Spec 仓库" "$CONTENT")
+              if [ -n "$PARSED_PREDEFINED" ] && [ "$PARSED_PREDEFINED" != "_No response_" ]; then
+                PREDEFINED_SPECS_REPO="$PARSED_PREDEFINED"
+              fi
+
+              # 解析额外忽略目录 (多行转 JSON 数组)
+              PARSED_IGNORE=$(echo "$CONTENT" | awk '
+                /^### 额外忽略目录/ { found=1; next }
+                found && /^###/ { found=0 }
+                found && /^[^#_]/ && NF { print }
+              ')
+              if [ -n "$PARSED_IGNORE" ]; then
+                EXTRA_IGNORE_DIRS=$(echo "$PARSED_IGNORE" | jq -R -s -c 'split("\n") | map(select(length > 0))')
+              fi
+
+              # 解析 Milestone 上下文 URL (多行转 JSON 数组)
+              PARSED_URLS=$(echo "$CONTENT" | awk '
+                /^### Milestone 上下文文件 URL/ { found=1; next }
+                found && /^###/ { found=0 }
+                found && /^[^#_]/ && NF { print }
+              ')
+              if [ -n "$PARSED_URLS" ]; then
+                MILESTONE_CONTEXT_URLS=$(echo "$PARSED_URLS" | jq -R -s -c 'split("\n") | map(select(length > 0))')
+              fi
+
+              echo "📋 Parsed from Issue template #$ISSUE_NUMBER:"
+              echo "   Target repos: $TARGET_REPOS"
+              echo "   Branch: $REPO_REF"
+              echo "   LLM: $LLM_PROVIDER / $LLM_MODEL"
+              echo "   Concurrency: $MAX_CONCURRENCY"
+              echo "   Create PR: $CREATE_PR"
+              echo "   Predefined specs: $PREDEFINED_SPECS_REPO"
+              echo "   Extra ignore dirs: $EXTRA_IGNORE_DIRS"
+              echo "   Milestone URLs: $MILESTONE_CONTEXT_URLS"
+              ;;
+
+            pr)
+              # pull_request: 使用 PR 信息
+              PR_NUMBER="${{ github.event.pull_request.number }}"
+              PR_HEAD_REF="${{ github.event.pull_request.head.ref }}"
+              REPO_REF="$PR_HEAD_REF"
+              TARGET_REPOS='["${{ github.repository }}"]'
+              COMMIT_TO_BRANCH="true"
+              CREATE_PR="false"
+              ;;
+          esac
+
+          # 如果 target_repos 为空，使用当前仓库
+          if [ -z "$TARGET_REPOS" ]; then
+            TARGET_REPOS='["${{ github.repository }}"]'
+          fi
+
+          # 输出所有参数
+          echo "target_repos=$TARGET_REPOS" >> $GITHUB_OUTPUT
+          echo "repo_ref=$REPO_REF" >> $GITHUB_OUTPUT
+          echo "pr_number=$PR_NUMBER" >> $GITHUB_OUTPUT
+          echo "pr_head_ref=$PR_HEAD_REF" >> $GITHUB_OUTPUT
+          echo "commit_to_branch=$COMMIT_TO_BRANCH" >> $GITHUB_OUTPUT
+          echo "llm_provider=$LLM_PROVIDER" >> $GITHUB_OUTPUT
+          echo "llm_model=$LLM_MODEL" >> $GITHUB_OUTPUT
+          echo "max_concurrency=$MAX_CONCURRENCY" >> $GITHUB_OUTPUT
+          echo "create_pr=$CREATE_PR" >> $GITHUB_OUTPUT
+          echo "extra_ignore_dirs=$EXTRA_IGNORE_DIRS" >> $GITHUB_OUTPUT
+          echo "workflow_version=$WORKFLOW_VERSION" >> $GITHUB_OUTPUT
+          echo "milestone_context_urls=$MILESTONE_CONTEXT_URLS" >> $GITHUB_OUTPUT
+          echo "predefined_specs_repo=$PREDEFINED_SPECS_REPO" >> $GITHUB_OUTPUT
+
+          echo ""
+          echo "📦 Final parameters:"
+          echo "   Target repos: $TARGET_REPOS"
+          echo "   Repo ref: $REPO_REF"
+          echo "   LLM: $LLM_PROVIDER / $LLM_MODEL"
+          echo "   Create PR: $CREATE_PR"
+          echo "   Commit to branch: $COMMIT_TO_BRANCH"
+
+  # ===========================================================================
+  # 准备 Matrix
+  # ===========================================================================
+  prepare:
+    name: Prepare Matrix
+    runs-on: ubuntu-latest
+    needs: check-trigger
+    if: needs.check-trigger.outputs.should_run == 'true'
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - name: Set matrix
+        id: set-matrix
+        run: |
+          TARGET_REPOS='${{ needs.check-trigger.outputs.target_repos }}'
+          echo "📦 Target repos: $TARGET_REPOS"
+          MATRIX_JSON=$(jq -nc --argjson repos "$TARGET_REPOS" '{"repo": $repos}')
+          echo "matrix=$MATRIX_JSON" >> $GITHUB_OUTPUT
+
+  # ===========================================================================
+  # 对每个 repo 调用可复用工作流
+  # ===========================================================================
+  generate:
+    name: Generate - ${{ matrix.repo }}
+    needs: [check-trigger, prepare]
+    if: needs.check-trigger.outputs.should_run == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    uses: ./.github/workflows/code2spec.yml
+    with:
+      target_repo: ${{ matrix.repo }}
+      repo_ref: ${{ needs.check-trigger.outputs.repo_ref }}
+      llm_provider: ${{ needs.check-trigger.outputs.llm_provider }}
+      llm_model: ${{ needs.check-trigger.outputs.llm_model }}
+      max_concurrency: ${{ needs.check-trigger.outputs.max_concurrency }}
+      create_pr: ${{ needs.check-trigger.outputs.create_pr == 'true' }}
+      commit_to_branch: ${{ needs.check-trigger.outputs.commit_to_branch == 'true' }}
+      extra_ignore_dirs: ${{ needs.check-trigger.outputs.extra_ignore_dirs }}
+      workflow_version: ${{ needs.check-trigger.outputs.workflow_version }}
+      milestone_context_urls: ${{ needs.check-trigger.outputs.milestone_context_urls }}
+      predefined_specs_repo: ${{ needs.check-trigger.outputs.predefined_specs_repo }}
+      caller_repo: ${{ github.repository }}
+      issue_number: ${{ needs.check-trigger.outputs.issue_number }}
+      pr_number: ${{ needs.check-trigger.outputs.pr_number }}
+    secrets: inherit
+
+  # ===========================================================================
+  # 汇总报告
+  # ===========================================================================
+  summary:
+    name: Summary
+    runs-on: ubuntu-latest
+    needs: [check-trigger, generate]
+    if: always() && needs.check-trigger.outputs.should_run == 'true'
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all-specs/
+        continue-on-error: true
+
+      - name: Generate final report
+        run: |
+          echo "# SDD Code2Spec Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "## Trigger" >> $GITHUB_STEP_SUMMARY
+          echo "| Field | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|-------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| **Type** | ${{ needs.check-trigger.outputs.trigger_type }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| **PR** | ${{ needs.check-trigger.outputs.pr_number || 'N/A' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Issue** | ${{ needs.check-trigger.outputs.issue_number || 'N/A' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "## Configuration" >> $GITHUB_STEP_SUMMARY
+          echo "| Setting | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|---------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| **LLM Provider** | ${{ needs.check-trigger.outputs.llm_provider }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| **LLM Model** | ${{ needs.check-trigger.outputs.llm_model }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Source Branch** | ${{ needs.check-trigger.outputs.repo_ref }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Concurrency** | ${{ needs.check-trigger.outputs.max_concurrency }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Create PR** | ${{ needs.check-trigger.outputs.create_pr }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Commit to Branch** | ${{ needs.check-trigger.outputs.commit_to_branch }} |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "## Target Repositories" >> $GITHUB_STEP_SUMMARY
+          echo '```json' >> $GITHUB_STEP_SUMMARY
+          echo '${{ needs.check-trigger.outputs.target_repos }}' >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+          echo "## Generated Artifacts" >> $GITHUB_STEP_SUMMARY
+          if [ -d "all-specs" ]; then
+            for dir in all-specs/sdd-specs-*/; do
+              if [ -d "$dir" ]; then
+                name=$(basename "$dir" | sed 's/^sdd-specs-//')
+                feature_count=$(find "$dir" -path "*/features/*" -maxdepth 2 -type d 2>/dev/null | wc -l | tr -d ' ')
+                biz_count=$(find "$dir" -name 'biz.yaml' 2>/dev/null | wc -l | tr -d ' ')
+                tech_count=$(find "$dir" -name 'tech.yaml' 2>/dev/null | wc -l | tr -d ' ')
+                echo "### $name" >> $GITHUB_STEP_SUMMARY
+                echo "- Features: $feature_count" >> $GITHUB_STEP_SUMMARY
+                echo "- Biz Specs: $biz_count" >> $GITHUB_STEP_SUMMARY
+                echo "- Tech Specs: $tech_count" >> $GITHUB_STEP_SUMMARY
+                echo "" >> $GITHUB_STEP_SUMMARY
+              fi
+            done
+          else
+            echo "No artifacts generated." >> $GITHUB_STEP_SUMMARY
+          fi
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "---" >> $GITHUB_STEP_SUMMARY
+          echo "_Generated by [Code2Spec](${{ github.server_url }}/${{ github.repository }}) workflow_" >> $GITHUB_STEP_SUMMARY

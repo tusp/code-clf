@@ -1,0 +1,160 @@
+# =============================================================================
+# Code2Spec - Caller Workflow Example
+# =============================================================================
+# 将此文件复制到其他仓库的 .github/workflows/ 目录下使用
+# 此工作流会调用 ai-coding-repo-template 仓库中的 code2spec.yml 可复用工作流
+#
+# 使用前准备:
+# 1. 在仓库 Settings > Secrets 中配置:
+#    - GH_PAT: 具有访问目标仓库权限的 GitHub Personal Access Token
+#    - ANTHROPIC_API_KEY: Anthropic API Key (如使用 anthropic 作为 provider)
+#    - OPENAI_API_KEY: OpenAI API Key (如使用 openai 作为 provider)
+#
+# 2. 创建 Issue 标签: code2spec
+#
+# 3. (可选) 复制 .github/ISSUE_TEMPLATE/code2spec.yml 到本仓库
+# =============================================================================
+
+name: Code2Spec
+
+on:
+  # 方式1: 手动触发
+  workflow_dispatch:
+    inputs:
+      repo_ref:
+        description: '分支或 tag'
+        required: false
+        default: 'master'
+        type: string
+      llm_provider:
+        description: 'LLM 提供商'
+        required: false
+        default: 'anthropic'
+        type: string
+      llm_model:
+        description: 'LLM 模型'
+        required: false
+        default: 'claude-opus-4-5-20251101'
+        type: string
+      max_concurrency:
+        description: '最大并发数'
+        required: false
+        default: '5'
+        type: string
+      create_pr:
+        description: '是否创建 PR'
+        required: false
+        default: true
+        type: boolean
+
+  # 方式2: Issue 创建触发 (带 code2spec 标签)
+  issues:
+    types: [opened, labeled]
+
+jobs:
+  # ===========================================================================
+  # 检查触发条件
+  # ===========================================================================
+  check:
+    name: Check Trigger
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+      repo_ref: ${{ steps.params.outputs.repo_ref }}
+      llm_provider: ${{ steps.params.outputs.llm_provider }}
+      llm_model: ${{ steps.params.outputs.llm_model }}
+      max_concurrency: ${{ steps.params.outputs.max_concurrency }}
+      create_pr: ${{ steps.params.outputs.create_pr }}
+      issue_number: ${{ steps.check.outputs.issue_number }}
+    steps:
+      - name: Check trigger
+        id: check
+        run: |
+          SHOULD_RUN="false"
+          ISSUE_NUMBER=""
+
+          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+            SHOULD_RUN="true"
+            echo "✅ Manual trigger"
+          elif [ "${{ github.event_name }}" == "issues" ]; then
+            LABELS='${{ toJson(github.event.issue.labels.*.name) }}'
+            if echo "$LABELS" | grep -q "code2spec"; then
+              SHOULD_RUN="true"
+              ISSUE_NUMBER="${{ github.event.issue.number }}"
+              echo "✅ Issue trigger: code2spec label on #$ISSUE_NUMBER"
+            fi
+          fi
+
+          echo "should_run=$SHOULD_RUN" >> $GITHUB_OUTPUT
+          echo "issue_number=$ISSUE_NUMBER" >> $GITHUB_OUTPUT
+
+      - name: Parse parameters
+        id: params
+        if: steps.check.outputs.should_run == 'true'
+        run: |
+          # 默认值
+          REPO_REF="master"
+          LLM_PROVIDER="anthropic"
+          LLM_MODEL="claude-opus-4-5-20251101"
+          MAX_CONCURRENCY="5"
+          CREATE_PR="true"
+
+          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+            REPO_REF="${{ inputs.repo_ref }}"
+            LLM_PROVIDER="${{ inputs.llm_provider }}"
+            LLM_MODEL="${{ inputs.llm_model }}"
+            MAX_CONCURRENCY="${{ inputs.max_concurrency }}"
+            CREATE_PR="${{ inputs.create_pr }}"
+          elif [ "${{ github.event_name }}" == "issues" ]; then
+            # 从 Issue body 解析参数 (简化版本)
+            CONTENT="${{ github.event.issue.body }}"
+
+            # 解析分支
+            PARSED_REF=$(echo "$CONTENT" | awk '/^### 分支\/Tag/{found=1;next} found && /^###/{found=0} found && /^[^#_]/ && NF{print;exit}')
+            [ -n "$PARSED_REF" ] && REPO_REF="$PARSED_REF"
+
+            # 解析 LLM 提供商
+            PARSED_PROVIDER=$(echo "$CONTENT" | awk '/^### LLM 提供商/{found=1;next} found && /^###/{found=0} found && /^[^#_]/ && NF{print;exit}')
+            [ -n "$PARSED_PROVIDER" ] && LLM_PROVIDER="$PARSED_PROVIDER"
+
+            # 解析 LLM 模型
+            PARSED_MODEL=$(echo "$CONTENT" | awk '/^### LLM 模型/{found=1;next} found && /^###/{found=0} found && /^[^#_]/ && NF{print;exit}')
+            [ -n "$PARSED_MODEL" ] && LLM_MODEL="$PARSED_MODEL"
+
+            # 解析并发数
+            PARSED_CONCURRENCY=$(echo "$CONTENT" | awk '/^### 最大并发数/{found=1;next} found && /^###/{found=0} found && /^[^#_]/ && NF{print;exit}')
+            [ -n "$PARSED_CONCURRENCY" ] && MAX_CONCURRENCY="$PARSED_CONCURRENCY"
+
+            # 解析是否创建 PR
+            PARSED_OPTIONS=$(echo "$CONTENT" | awk '/^### 选项/{found=1;next} found && /^###/{found=0} found && /^[^#_]/ && NF{print;exit}')
+            if echo "$PARSED_OPTIONS" | grep -q "\[X\] 创建 PR"; then
+              CREATE_PR="true"
+            else
+              CREATE_PR="false"
+            fi
+          fi
+
+          echo "repo_ref=$REPO_REF" >> $GITHUB_OUTPUT
+          echo "llm_provider=$LLM_PROVIDER" >> $GITHUB_OUTPUT
+          echo "llm_model=$LLM_MODEL" >> $GITHUB_OUTPUT
+          echo "max_concurrency=$MAX_CONCURRENCY" >> $GITHUB_OUTPUT
+          echo "create_pr=$CREATE_PR" >> $GITHUB_OUTPUT
+
+  # ===========================================================================
+  # 调用可复用工作流
+  # ===========================================================================
+  generate:
+    name: Generate Specs
+    needs: check
+    if: needs.check.outputs.should_run == 'true'
+    uses: AICT-PoC/ai-coding-repo-template/.github/workflows/code2spec.yml@main
+    with:
+      target_repo: ${{ github.repository }}
+      repo_ref: ${{ needs.check.outputs.repo_ref }}
+      llm_provider: ${{ needs.check.outputs.llm_provider }}
+      llm_model: ${{ needs.check.outputs.llm_model }}
+      max_concurrency: ${{ needs.check.outputs.max_concurrency }}
+      create_pr: ${{ needs.check.outputs.create_pr == 'true' }}
+      caller_repo: ${{ github.repository }}
+      issue_number: ${{ needs.check.outputs.issue_number }}
+    secrets: inherit
