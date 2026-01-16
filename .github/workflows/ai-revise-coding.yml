@@ -244,5 +244,5 @@ jobs:
 
             </workflow>
           claude_args: |
-            --model "claude-sonnet-4-5-20250929"
+            --model "claude-opus-4-5-20251101"
             --allowedTools "Read,Write,Edit,Bash(git:*),Bash(mkdir:*),Bash(gh pr:*),Bash(gh issue:*),Bash(npm:*),Bash(yarn:*),Bash(pnpm:*),Bash(pip:*),Bash(pytest:*),Bash(go:*),Bash(cargo:*),Bash(powershell:*),Bash(make:*),Bash(npx:*),Bash(./*),Bash(bash:*),Bash(python:*),Bash(node:*),Bash(date),,Bash(test:*),Bash(sed:*),Bash(uv:*)"
