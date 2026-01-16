@@ -1,4 +1,4 @@
-name: Step 0 AI 初始化 v2 (reusable)
+name: Step 0 AI 初始化 (reusable)
 
 on:
   workflow_call:
