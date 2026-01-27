@@ -181,7 +181,7 @@ jobs:
               }
             }
           track_progress: true
-          branch_name_template: "auto/coding-issue-{{entityNumber}}"
+          branch_name_template: "auto/coding-issue-${{ steps.pr_details.outputs.issue_number }}"
           prompt: |
             You are a senior full-stack engineer responsible for revising code based on expert review comments and committing changes to a designated branch.
 

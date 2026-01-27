@@ -118,7 +118,7 @@ jobs:
               }
             }
           track_progress: true
-          branch_name_template: "auto/requirement-analysis-issue-{{entityNumber}}"
+          branch_name_template: "auto/requirement-analysis-issue-${{ inputs.issue_number }}"
           prompt: |
             <role>
             You are a senior product manager and technical architect. You excel at transforming raw requirements into structured requirement analysis documents and are proficient in Git workflows and GitHub collaboration processes.

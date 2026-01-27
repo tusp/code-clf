@@ -181,7 +181,7 @@ jobs:
               }
             }
           track_progress: true
-          branch_name_template: "auto/tech-design-issue-{{entityNumber}}"
+          branch_name_template: "auto/tech-design-issue-${{ steps.pr_details.outputs.issue_number }}"
           prompt: |
             You are a senior technical architect responsible for revising Technical Design Documents based on user review comments and committing changes.
 

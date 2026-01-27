@@ -120,7 +120,7 @@ jobs:
               }
             }
           track_progress: true
-          branch_name_template: "auto/coding-issue-{{entityNumber}}"
+          branch_name_template: "auto/coding-issue-${{ inputs.issue_number }}"
           prompt: |
             <role>
             You are a senior full-stack engineer responsible for completing coding work based on technical design documents and task documents, while automatically managing Git branches and Pull Requests.
