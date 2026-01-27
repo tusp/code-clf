@@ -151,7 +151,7 @@ jobs:
 
       - name: Implement Coding Tasks
         id: implement_changes
-        uses: anthropics/claude-code-action@v1.0.23
+        uses: anthropics/claude-code-action@v1.0.36
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           settings: |
@@ -162,6 +162,7 @@ jobs:
               }
             }
           track_progress: true
+          branch_name_template: "auto/coding-issue-${{ inputs.issue_number }}"
           prompt: |
             <role>
             You are a senior full-stack engineer responsible for completing coding work based on technical design documents and task documents, while automatically managing Git branches and Pull Requests.

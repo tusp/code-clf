@@ -150,7 +150,7 @@ jobs:
 
       - name: Generate Task Breakdown
         id: generate_doc
-        uses: anthropics/claude-code-action@v1.0.23
+        uses: anthropics/claude-code-action@v1.0.36
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           settings: |
@@ -161,6 +161,7 @@ jobs:
               }
             }
           track_progress: true
+          branch_name_template: "auto/tasks-issue-${{ inputs.issue_number }}"
           prompt: |
             <role>
             You are a senior technical lead responsible for breaking down technical design documents into executable development tasks and submitting deliverables through a Git workflow.
