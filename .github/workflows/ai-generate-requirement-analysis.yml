@@ -161,6 +161,7 @@ jobs:
               }
             }
           track_progress: true
+          base_branch: "${{ steps.detect_main_branch.outputs.main_branch }}"
           branch_name_template: "auto/requirement-analysis-issue-${{ inputs.issue_number }}"
           prompt: |
             <role>
