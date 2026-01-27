@@ -108,7 +108,7 @@ jobs:
 
       - name: Generate Task Breakdown
         id: generate_doc
-        uses: anthropics/claude-code-action@v1.0.23
+        uses: anthropics/claude-code-action@v1.0.36
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           settings: |
