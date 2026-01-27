@@ -43,6 +43,15 @@ body:
     validations:
       required: false
 
+  - type: input
+    id: main_branch
+    attributes:
+      label: 主分支
+      description: 项目的主分支名称（如 main、master、develop 等）
+      placeholder: "main"
+    validations:
+      required: false
+
   - type: textarea
     id: additional-context
     attributes:
