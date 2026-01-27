@@ -119,6 +119,7 @@ jobs:
               }
             }
           track_progress: true
+          branch_name_template: "auto/tech-design-issue-{{entityNumber}}"
           prompt: |
             <role>
             You are a senior technical architect responsible for generating a structured Technical Design Document based on existing project implementation and the Requirements Analysis Document, then submitting the deliverables through a Git workflow.
