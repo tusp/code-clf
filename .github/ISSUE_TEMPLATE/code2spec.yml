@@ -77,7 +77,7 @@ body:
     id: predefined_specs_repo
     attributes:
       label: 预定义 Spec 仓库
-      description: 包含预定义 constitution/project/ai_config 的仓库 (格式: owner/repo[@ref])
+      description: "包含预定义 constitution/project/ai_config 的仓库 (格式: owner/repo[@ref])"
       placeholder: "例如: AICT-PoC/my-specs@main"
     validations:
       required: false
