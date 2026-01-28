@@ -16,6 +16,11 @@ on:
         required: false
         default: ""
         description: "Fallback main branch name. Priority: 1) issue body 2) this input 3) default 'main'"
+      default_branch:
+        type: string
+        required: false
+        default: ""
+        description: "[DEPRECATED] Use main_branch instead. Kept for backward compatibility."
     secrets:
       CALLER_GITHUB_TOKEN:
         required: true
@@ -35,7 +40,7 @@ jobs:
         with:
           github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
           script: |
-            const inputMainBranch = '${{ inputs.main_branch }}';
+            const inputMainBranch = '${{ inputs.main_branch }}' || '${{ inputs.default_branch }}';
             const [owner, repo] = '${{ inputs.repository }}'.split('/');
             const issueNumber = ${{ inputs.issue_number }};
             
@@ -61,7 +66,7 @@ jobs:
               core.warning(`Failed to fetch issue: ${error.message}`);
             }
             
-            // 其次使用 caller 传入的值
+            // 其次使用 caller 传入的值 (支持 main_branch 和 default_branch)
             if (inputMainBranch) {
               core.setOutput('main_branch', inputMainBranch);
               core.info(`Using main_branch from workflow input: ${inputMainBranch}`);
