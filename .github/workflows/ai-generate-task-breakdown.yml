@@ -64,9 +64,12 @@ jobs:
               
               if (match && match[1].trim()) {
                 const mainBranch = match[1].trim();
-                core.setOutput('main_branch', mainBranch);
-                core.info(`Using main_branch from issue body: ${mainBranch}`);
-                return;
+                // 忽略 GitHub Issue 表单未填写时的默认值
+                if (mainBranch !== '_No response_') {
+                  core.setOutput('main_branch', mainBranch);
+                  core.info(`Using main_branch from issue body: ${mainBranch}`);
+                  return;
+                }
               }
             } catch (error) {
               core.warning(`Failed to fetch issue: ${error.message}`);

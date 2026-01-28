@@ -47,16 +47,7 @@ body:
     id: main_branch
     attributes:
       label: 主分支
-      description: 项目的主分支名称（如 main、master、develop 等）
-      placeholder: "main"
-    validations:
-      required: false
-
-  - type: textarea
-    id: additional-context
-    attributes:
-      label: 补充说明
-      description: 其他需要补充的信息
-      placeholder: 可以添加原型图、竞品分析、参考资料等
+      description: 本次开发的主分支名称（如 main、master、develop 等）
+      placeholder: "master"
     validations:
       required: false
