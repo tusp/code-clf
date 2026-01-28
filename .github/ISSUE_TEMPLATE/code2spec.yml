@@ -13,7 +13,7 @@ body:
     id: target_repo
     attributes:
       label: 目标仓库
-      description: 要分析的目标仓库 (格式: owner/repo)，留空则使用当前仓库
+      description: "要分析的目标仓库 (格式: owner/repo)，留空则使用当前仓库"
       placeholder: "例如: AICT-PoC/my-project"
     validations:
       required: false
