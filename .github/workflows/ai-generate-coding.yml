@@ -162,6 +162,7 @@ jobs:
               }
             }
           track_progress: true
+          show_full_output: true
           branch_name_template: "auto/coding-issue-${{ inputs.issue_number }}"
           prompt: |
             <role>

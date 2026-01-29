@@ -161,6 +161,7 @@ jobs:
               }
             }
           track_progress: true
+          show_full_output: true
           branch_name_template: "auto/tech-design-issue-${{ inputs.issue_number }}"
           prompt: |
             <role>
