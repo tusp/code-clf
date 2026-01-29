@@ -249,16 +249,16 @@ jobs:
             ${{ steps.pr_context.outputs.base_ref }} \
             +refs/pull/${{ steps.pr_context.outputs.pr_number }}/head
 
-      - name: Fetch SDD Specs Guidance
+      - name: Load SDD Specs Guidance
         if: steps.validate_stage.outputs.should_run == 'true'
         id: sdd_guidance
         run: |
-          SDD_GUIDANCE_URL="https://raw.githubusercontent.com/ndhy-ai-coding/ai-coding-workflows/master/.sdd/prompts/sdd-specs-guidance.md"
-          if curl -sSf "$SDD_GUIDANCE_URL" -o /tmp/sdd-specs-guidance.md 2>/dev/null; then
+          SDD_GUIDANCE_FILE=".sdd/prompts/sdd-specs-guidance.md"
+          if [ -f "$SDD_GUIDANCE_FILE" ]; then
             echo "sdd_guidance_available=true" >> $GITHUB_OUTPUT
             {
               echo 'SDD_SPECS_GUIDANCE<<EOF'
-              cat /tmp/sdd-specs-guidance.md
+              cat "$SDD_GUIDANCE_FILE"
               echo 'EOF'
             } >> $GITHUB_ENV
           else
