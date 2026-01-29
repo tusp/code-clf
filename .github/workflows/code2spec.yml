@@ -28,50 +28,10 @@ on:
         required: false
         default: 'master'
         type: string
-      llm_provider:
-        description: 'LLM 提供商'
-        required: false
-        default: 'anthropic'
-        type: string
-      llm_model:
-        description: 'LLM 模型'
-        required: false
-        default: 'claude-opus-4-5-20251101'
-        type: string
-      max_concurrency:
-        description: '最大并发数'
-        required: false
-        default: '5'
-        type: string
-      create_pr:
-        description: '是否创建 PR 到目标仓库'
-        required: false
-        default: true
-        type: boolean
-      commit_to_branch:
-        description: '是否直接 commit 到当前分支'
-        required: false
-        default: false
-        type: boolean
       extra_ignore_dirs:
         description: '额外忽略的目录 (JSON数组格式)'
         required: false
         default: '[]'
-        type: string
-      workflow_version:
-        description: 'spec_gen_workflow 版本'
-        required: false
-        default: '1.0.0'
-        type: string
-      milestone_context_urls:
-        description: 'Milestone上下文文件URL列表 (JSON数组)'
-        required: false
-        default: '[]'
-        type: string
-      predefined_specs_repo:
-        description: '预定义Spec文件仓库 (格式: owner/repo[@ref])'
-        required: false
-        default: ''
         type: string
       # 用于反馈的可选参数
       caller_repo:
@@ -149,7 +109,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
 
-          VERSION="${{ inputs.workflow_version }}"
+          VERSION="1.0.0"
           WHEEL_NAME="spec_gen_workflow-${VERSION}-py3-none-any.whl"
 
           echo "::group::Installing spec_gen_workflow v${VERSION}"
@@ -213,7 +173,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
           mkdir -p milestone_context
-          URLS='${{ inputs.milestone_context_urls }}'
+          URLS='[]'
 
           if [ "$URLS" != "[]" ] && [ -n "$URLS" ]; then
             echo "📥 Downloading milestone context files..."
@@ -263,14 +223,15 @@ jobs:
 
           rm -rf _schema_repo
 
+      # 预定义 specs 下载功能已禁用（使用默认值）
       - name: Download predefined specs
-        if: inputs.predefined_specs_repo != ''
+        if: false
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
-          echo "📥 Downloading predefined specs from ${{ inputs.predefined_specs_repo }}..."
+          echo "📥 Downloading predefined specs..."
 
-          REPO_INPUT="${{ inputs.predefined_specs_repo }}"
+          REPO_INPUT=""
           if [[ "$REPO_INPUT" == *"@"* ]]; then
             REPO_PATH="${REPO_INPUT%@*}"
             REPO_REF="${REPO_INPUT#*@}"
@@ -346,8 +307,8 @@ jobs:
           schemas_dir: "${SCHEMAS_DIR}"
 
           llm:
-            provider: ${{ inputs.llm_provider }}
-            model: ${{ inputs.llm_model }}
+            provider: anthropic
+            model: claude-opus-4-5-20251101
             max_tokens: 160000
             temperature: 0.1
             timeout: 300
@@ -360,7 +321,7 @@ jobs:
 
           parallel:
             enabled: true
-            max_concurrency: ${{ inputs.max_concurrency }}
+            max_concurrency: 5
 
           rate_limit:
             rpm: 10000
@@ -441,7 +402,7 @@ jobs:
           spec-gen \
             target_repo \
             --config workflow_config.yaml \
-            --max-concurrency ${{ inputs.max_concurrency }} 2>&1 | tee spec_gen_output.log
+            --max-concurrency 5 2>&1 | tee spec_gen_output.log
 
           echo "::endgroup::"
 
@@ -558,10 +519,11 @@ jobs:
       # =========================================================================
       # 结果处理: Commit 到 PR 分支
       # =========================================================================
+      # commit_to_branch 功能已禁用（默认值为 false）
       - name: Commit specs to PR branch
         id: commit-to-branch
         if: |
-          inputs.commit_to_branch == true &&
+          false &&
           steps.generate.outputs.success == 'true'
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -584,7 +546,7 @@ jobs:
             echo "committed=false" >> $GITHUB_OUTPUT
           else
             git commit -m "chore: add SDD specs [AI-generated]" \
-              --trailer "Generated-by: AI (${{ inputs.llm_provider }}/${{ inputs.llm_model }})" \
+              --trailer "Generated-by: AI (anthropic/claude-opus-4-5-20251101)" \
               --trailer "Workflow-run: ${{ github.run_id }}"
 
             git push
@@ -601,7 +563,6 @@ jobs:
       - name: Create PR to target repo
         id: create-pr
         if: |
-          inputs.create_pr == true &&
           steps.generate.outputs.success == 'true'
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -622,7 +583,7 @@ jobs:
 
           git add .sdd/specs/
           git commit -m "chore: add SDD specs [AI-generated]" \
-            --trailer "Generated-by: AI (${{ inputs.llm_provider }}/${{ inputs.llm_model }})" \
+            --trailer "Generated-by: AI (anthropic/claude-opus-4-5-20251101)" \
             --trailer "Workflow-run: ${{ github.run_id }}"
 
           git push -u origin $BRANCH
@@ -685,7 +646,7 @@ jobs:
 
           ### Workflow Details
           - **Run**: [${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
-          - **LLM**: ${{ inputs.llm_provider }} / ${{ inputs.llm_model }}
+          - **LLM**: anthropic / claude-opus-4-5-20251101
           - **Source Branch**: \`${{ inputs.repo_ref }}\`
           ")
 
