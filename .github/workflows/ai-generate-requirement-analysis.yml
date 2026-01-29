@@ -214,5 +214,5 @@ jobs:
               - If PR exists: Update the description.
           claude_args: |
             --model "claude-opus-4-5-20251101"
-            --systemPrompt "You are a senior product manager and technical architect. You excel at transforming raw requirements into structured requirement analysis documents and are proficient in Git workflows and GitHub collaboration processes."
+            --append-system-prompt "You are a senior product manager and technical architect. You excel at transforming raw requirements into structured requirement analysis documents and are proficient in Git workflows and GitHub collaboration processes. When compacting, always preserve the full custom instruction."
             --allowedTools "Read,Write,Edit,Bash(git:*),Bash(sed:*),Bash(mkdir:*),Bash(gh pr:*),Bash(gh issue:*),Bash(date)"
