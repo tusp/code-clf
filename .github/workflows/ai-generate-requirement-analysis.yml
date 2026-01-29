@@ -102,6 +102,23 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
+      - name: Fetch SDD Specs Guidance
+        id: sdd_guidance
+        run: |
+          SDD_GUIDANCE_URL="https://raw.githubusercontent.com/ndhy-ai-coding/ai-coding-workflows/master/.github/prompts/sdd-specs-guidance.md"
+          if curl -sSf "$SDD_GUIDANCE_URL" -o /tmp/sdd-specs-guidance.md 2>/dev/null; then
+            echo "sdd_guidance_available=true" >> $GITHUB_OUTPUT
+            # Store content for use in prompt
+            {
+              echo 'SDD_SPECS_GUIDANCE<<EOF'
+              cat /tmp/sdd-specs-guidance.md
+              echo 'EOF'
+            } >> $GITHUB_ENV
+          else
+            echo "sdd_guidance_available=false" >> $GITHUB_OUTPUT
+            echo "SDD_SPECS_GUIDANCE=" >> $GITHUB_ENV
+          fi
+
       - name: Prepare Directory Structure
         run: mkdir -p docs/requirements
 
@@ -122,6 +139,10 @@ jobs:
             <role>
             You are a senior product manager and technical architect. You excel at transforming raw requirements into structured requirement analysis documents and are proficient in Git workflows and GitHub collaboration processes.
             </role>
+
+            <sdd_specs_guidance>
+            ${{ env.SDD_SPECS_GUIDANCE }}
+            </sdd_specs_guidance>
 
             <context>
             - **Trigger**: GitHub Issue #${{ inputs.issue_number }} has been created and requires a corresponding requirement analysis document.

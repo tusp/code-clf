@@ -103,6 +103,22 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
+      - name: Fetch SDD Specs Guidance
+        id: sdd_guidance
+        run: |
+          SDD_GUIDANCE_URL="https://raw.githubusercontent.com/ndhy-ai-coding/ai-coding-workflows/master/.github/prompts/sdd-specs-guidance.md"
+          if curl -sSf "$SDD_GUIDANCE_URL" -o /tmp/sdd-specs-guidance.md 2>/dev/null; then
+            echo "sdd_guidance_available=true" >> $GITHUB_OUTPUT
+            {
+              echo 'SDD_SPECS_GUIDANCE<<EOF'
+              cat /tmp/sdd-specs-guidance.md
+              echo 'EOF'
+            } >> $GITHUB_ENV
+          else
+            echo "sdd_guidance_available=false" >> $GITHUB_OUTPUT
+            echo "SDD_SPECS_GUIDANCE=" >> $GITHUB_ENV
+          fi
+
       - name: Ensure Coding Summary Directory
         run: |
           mkdir -p docs/coding
@@ -124,6 +140,10 @@ jobs:
             <role>
             You are a senior full-stack engineer responsible for completing coding work based on technical design documents and task documents, while automatically managing Git branches and Pull Requests.
             </role>
+
+            <sdd_specs_guidance>
+            ${{ env.SDD_SPECS_GUIDANCE }}
+            </sdd_specs_guidance>
 
             <constraints>
             - If any prerequisite check fails, stop immediately and report the failure reason
