@@ -134,7 +134,7 @@ jobs:
             </context>
 
             <task>
-            You MUST complete ALL three phases below. Do NOT stop after any individual phase. Continue until all phases are finished and the Pull Request is created or updated.
+            You should create Claude tasks for each phase and each task within them.
 
             ### Phase 1: Preparation
             1. Use the `date` tool to get the current time and record it as the document timestamp.
