@@ -172,7 +172,7 @@ jobs:
             </task>
 
             <workflow>
-            Execute the following phases in order. Confirm status after each phase before proceeding.
+            You should create Claude tasks for each phase and each task within them.
 
             ### Phase 1: Environment Setup
 

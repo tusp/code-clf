@@ -185,8 +185,8 @@ jobs:
             </context>
 
             <task>
-            Execute the following three phases in order:
-
+            You should create Claude tasks for each phase and each task within them.
+            
             ## Phase 1: Prerequisites
 
             Execute the following checks in sequence. Stop immediately if any check fails:

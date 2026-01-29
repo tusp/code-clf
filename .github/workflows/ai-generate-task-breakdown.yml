@@ -177,6 +177,8 @@ jobs:
 
             <workflow>
 
+            You should create Claude tasks for each phase and each task within them.
+
             ## Phase 1: Pre-flight Checks
 
             Execute the following checks in sequence. If any check fails, output the failure reason and stop immediately:
