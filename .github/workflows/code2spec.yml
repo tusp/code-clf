@@ -7,7 +7,7 @@
 # 使用方式:
 #   jobs:
 #     generate:
-#       uses: AICT-PoC/ai-coding-repo-template/.github/workflows/code2spec.yml@main
+#       uses: ndhy-ai-coding/ai-coding-repo-template/.github/workflows/code2spec.yml@main
 #       with:
 #         repo_ref: master
 #       secrets: inherit
@@ -217,10 +217,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
-          echo "📥 Downloading schemas from AICT-PoC/aict-spec-schema..."
+          echo "📥 Downloading schemas from ndhy-ai-coding/aict-spec-schema..."
 
           git clone --depth 1 --filter=blob:none --sparse \
-            https://x-access-token:${GH_TOKEN}@github.com/AICT-PoC/aict-spec-schema.git \
+            https://x-access-token:${GH_TOKEN}@github.com/ndhy-ai-coding/aict-spec-schema.git \
             _schema_repo
 
           cd _schema_repo
