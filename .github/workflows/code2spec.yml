@@ -9,7 +9,6 @@
 #     generate:
 #       uses: AICT-PoC/ai-coding-repo-template/.github/workflows/code2spec.yml@main
 #       with:
-#         target_repo: owner/repo
 #         repo_ref: master
 #       secrets: inherit
 # =============================================================================
@@ -19,59 +18,15 @@ name: Code2Spec (Reusable)
 on:
   workflow_call:
     inputs:
-      target_repo:
-        description: '目标仓库 (格式: owner/repo)'
-        required: true
-        type: string
       repo_ref:
         description: '分支或 tag'
         required: false
         default: 'master'
         type: string
-      llm_provider:
-        description: 'LLM 提供商'
-        required: false
-        default: 'anthropic'
-        type: string
-      llm_model:
-        description: 'LLM 模型'
-        required: false
-        default: 'claude-opus-4-5-20251101'
-        type: string
-      max_concurrency:
-        description: '最大并发数'
-        required: false
-        default: '5'
-        type: string
-      create_pr:
-        description: '是否创建 PR 到目标仓库'
-        required: false
-        default: true
-        type: boolean
-      commit_to_branch:
-        description: '是否直接 commit 到当前分支'
-        required: false
-        default: false
-        type: boolean
       extra_ignore_dirs:
         description: '额外忽略的目录 (JSON数组格式)'
         required: false
         default: '[]'
-        type: string
-      workflow_version:
-        description: 'spec_gen_workflow 版本'
-        required: false
-        default: '1.0.0'
-        type: string
-      milestone_context_urls:
-        description: 'Milestone上下文文件URL列表 (JSON数组)'
-        required: false
-        default: '[]'
-        type: string
-      predefined_specs_repo:
-        description: '预定义Spec文件仓库 (格式: owner/repo[@ref])'
-        required: false
-        default: ''
         type: string
       # 用于反馈的可选参数
       caller_repo:
@@ -126,6 +81,25 @@ jobs:
     runs-on: code2spec
     environment: sdd-migrate-env
     timeout-minutes: 60
+
+    # =========================================================================
+    # 默认参数配置 - 集中管理所有内部默认值
+    # =========================================================================
+    env:
+      # LLM 配置
+      DEFAULT_LLM_PROVIDER: 'anthropic'
+      DEFAULT_LLM_MODEL: 'claude-opus-4-5-20251101'
+      # 并发配置
+      DEFAULT_MAX_CONCURRENCY: '5'
+      # 工作流配置
+      DEFAULT_WORKFLOW_VERSION: '1.0.0'
+      # 功能开关
+      DEFAULT_CREATE_PR: 'true'
+      DEFAULT_COMMIT_TO_BRANCH: 'false'
+      # 可选功能（默认禁用）
+      DEFAULT_MILESTONE_CONTEXT_URLS: '[]'
+      DEFAULT_PREDEFINED_SPECS_REPO: ''
+
     outputs:
       success: ${{ steps.generate.outputs.success }}
       feature_count: ${{ steps.generate.outputs.feature_count }}
@@ -149,7 +123,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
 
-          VERSION="${{ inputs.workflow_version }}"
+          VERSION="${{ env.DEFAULT_WORKFLOW_VERSION }}"
           WHEEL_NAME="spec_gen_workflow-${VERSION}-py3-none-any.whl"
 
           echo "::group::Installing spec_gen_workflow v${VERSION}"
@@ -169,7 +143,7 @@ jobs:
       - name: Parse repo info
         id: repo-info
         run: |
-          REPO="${{ inputs.target_repo }}"
+          REPO="${{ github.repository }}"
           OWNER=$(echo $REPO | cut -d'/' -f1)
           NAME=$(echo $REPO | cut -d'/' -f2)
           echo "owner=$OWNER" >> $GITHUB_OUTPUT
@@ -180,13 +154,13 @@ jobs:
         run: |
           set -e
           REPO_REF="${{ inputs.repo_ref }}"
-          echo "📥 Cloning ${{ inputs.target_repo }} (branch: $REPO_REF)..."
+          echo "📥 Cloning ${{ github.repository }} (branch: $REPO_REF)..."
 
           if ! git clone --branch "$REPO_REF" \
-            https://x-access-token:${{ secrets.GH_PAT }}@github.com/${{ inputs.target_repo }}.git \
+            https://x-access-token:${{ secrets.GH_PAT }}@github.com/${{ github.repository }}.git \
             target_repo 2>&1; then
             echo "❌ Failed to clone repository. Please check:"
-            echo "   - GH_PAT secret has access to ${{ inputs.target_repo }}"
+            echo "   - GH_PAT secret has access to ${{ github.repository }}"
             echo "   - Repository exists and branch '$REPO_REF' exists"
             exit 1
           fi
@@ -213,7 +187,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
           mkdir -p milestone_context
-          URLS='${{ inputs.milestone_context_urls }}'
+          URLS='${{ env.DEFAULT_MILESTONE_CONTEXT_URLS }}'
 
           if [ "$URLS" != "[]" ] && [ -n "$URLS" ]; then
             echo "📥 Downloading milestone context files..."
@@ -264,13 +238,13 @@ jobs:
           rm -rf _schema_repo
 
       - name: Download predefined specs
-        if: inputs.predefined_specs_repo != ''
+        if: ${{ env.DEFAULT_PREDEFINED_SPECS_REPO != '' }}
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
-          echo "📥 Downloading predefined specs from ${{ inputs.predefined_specs_repo }}..."
+          echo "📥 Downloading predefined specs from ${{ env.DEFAULT_PREDEFINED_SPECS_REPO }}..."
 
-          REPO_INPUT="${{ inputs.predefined_specs_repo }}"
+          REPO_INPUT="${{ env.DEFAULT_PREDEFINED_SPECS_REPO }}"
           if [[ "$REPO_INPUT" == *"@"* ]]; then
             REPO_PATH="${REPO_INPUT%@*}"
             REPO_REF="${REPO_INPUT#*@}"
@@ -346,8 +320,8 @@ jobs:
           schemas_dir: "${SCHEMAS_DIR}"
 
           llm:
-            provider: ${{ inputs.llm_provider }}
-            model: ${{ inputs.llm_model }}
+            provider: ${{ env.DEFAULT_LLM_PROVIDER }}
+            model: ${{ env.DEFAULT_LLM_MODEL }}
             max_tokens: 160000
             temperature: 0.1
             timeout: 300
@@ -360,7 +334,7 @@ jobs:
 
           parallel:
             enabled: true
-            max_concurrency: ${{ inputs.max_concurrency }}
+            max_concurrency: ${{ env.DEFAULT_MAX_CONCURRENCY }}
 
           rate_limit:
             rpm: 10000
@@ -436,12 +410,12 @@ jobs:
           cat workflow_config.yaml
 
           set -e
-          echo "::group::Running spec_gen_workflow for ${{ inputs.target_repo }}"
+          echo "::group::Running spec_gen_workflow for ${{ github.repository }}"
 
           spec-gen \
             target_repo \
             --config workflow_config.yaml \
-            --max-concurrency ${{ inputs.max_concurrency }} 2>&1 | tee spec_gen_output.log
+            --max-concurrency ${{ env.DEFAULT_MAX_CONCURRENCY }} 2>&1 | tee spec_gen_output.log
 
           echo "::endgroup::"
 
@@ -494,7 +468,7 @@ jobs:
       - name: Add to summary
         if: always()
         run: |
-          echo "## ${{ inputs.target_repo }}" >> $GITHUB_STEP_SUMMARY
+          echo "## ${{ github.repository }}" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           if [ "${{ steps.generate.outputs.success }}" == "true" ]; then
             echo "✅ **Success**" >> $GITHUB_STEP_SUMMARY
@@ -561,7 +535,7 @@ jobs:
       - name: Commit specs to PR branch
         id: commit-to-branch
         if: |
-          inputs.commit_to_branch == true &&
+          env.DEFAULT_COMMIT_TO_BRANCH == 'true' &&
           steps.generate.outputs.success == 'true'
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -584,7 +558,7 @@ jobs:
             echo "committed=false" >> $GITHUB_OUTPUT
           else
             git commit -m "chore: add SDD specs [AI-generated]" \
-              --trailer "Generated-by: AI (${{ inputs.llm_provider }}/${{ inputs.llm_model }})" \
+              --trailer "Generated-by: AI (${{ env.DEFAULT_LLM_PROVIDER }}/${{ env.DEFAULT_LLM_MODEL }})" \
               --trailer "Workflow-run: ${{ github.run_id }}"
 
             git push
@@ -601,7 +575,7 @@ jobs:
       - name: Create PR to target repo
         id: create-pr
         if: |
-          inputs.create_pr == true &&
+          env.DEFAULT_CREATE_PR == 'true' &&
           steps.generate.outputs.success == 'true'
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
@@ -622,13 +596,13 @@ jobs:
 
           git add .sdd/specs/
           git commit -m "chore: add SDD specs [AI-generated]" \
-            --trailer "Generated-by: AI (${{ inputs.llm_provider }}/${{ inputs.llm_model }})" \
+            --trailer "Generated-by: AI (${{ env.DEFAULT_LLM_PROVIDER }}/${{ env.DEFAULT_LLM_MODEL }})" \
             --trailer "Workflow-run: ${{ github.run_id }}"
 
           git push -u origin $BRANCH
 
           # 获取目标仓库的默认分支
-          DEFAULT_BRANCH=$(gh repo view ${{ inputs.target_repo }} --json defaultBranchRef --jq '.defaultBranchRef.name')
+          DEFAULT_BRANCH=$(gh repo view ${{ github.repository }} --json defaultBranchRef --jq '.defaultBranchRef.name')
           echo "default_branch=$DEFAULT_BRANCH" >> $GITHUB_OUTPUT
           echo "📌 Target repo default branch: $DEFAULT_BRANCH"
 
@@ -655,7 +629,7 @@ jobs:
           fi
 
           PR_URL=$(gh pr create \
-            --repo ${{ inputs.target_repo }} \
+            --repo ${{ github.repository }} \
             --base "$DEFAULT_BRANCH" \
             --title "chore: Add SDD Specs" \
             --body "## SDD Specs Generated
@@ -685,7 +659,7 @@ jobs:
 
           ### Workflow Details
           - **Run**: [${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
-          - **LLM**: ${{ inputs.llm_provider }} / ${{ inputs.llm_model }}
+          - **LLM**: ${{ env.DEFAULT_LLM_PROVIDER }} / ${{ env.DEFAULT_LLM_MODEL }}
           - **Source Branch**: \`${{ inputs.repo_ref }}\`
           ")
 
@@ -745,7 +719,7 @@ jobs:
         run: |
           if [ -n "${{ steps.create-pr.outputs.pr_url }}" ]; then
             echo "### Pull Request" >> $GITHUB_STEP_SUMMARY
-            echo "🔗 [${{ inputs.target_repo }}#PR](${{ steps.create-pr.outputs.pr_url }})" >> $GITHUB_STEP_SUMMARY
+            echo "🔗 [${{ github.repository }}#PR](${{ steps.create-pr.outputs.pr_url }})" >> $GITHUB_STEP_SUMMARY
           fi
           if [ "${{ steps.commit-to-branch.outputs.committed }}" == "true" ]; then
             echo "### Committed to Branch" >> $GITHUB_STEP_SUMMARY
