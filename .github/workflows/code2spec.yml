@@ -93,6 +93,7 @@ jobs:
       DEFAULT_MAX_CONCURRENCY: '5'
       # 工作流配置
       DEFAULT_WORKFLOW_VERSION: '1.0.0'
+      DEFAULT_WORKFLOW_REPO: 'ndhy-ai-coding/sdd-migrate'
       # 功能开关
       DEFAULT_CREATE_PR: 'true'
       DEFAULT_COMMIT_TO_BRANCH: 'false'
@@ -130,7 +131,7 @@ jobs:
           echo "📦 Downloading from GitHub Release..."
 
           gh release download "v${VERSION}" \
-            --repo "${{ github.repository }}" \
+            --repo "${{ env.DEFAULT_WORKFLOW_REPO }}" \
             --pattern "${WHEEL_NAME}" \
             --dir /tmp
 
