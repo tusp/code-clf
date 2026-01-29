@@ -87,7 +87,7 @@ jobs:
             core.setOutput('main_branch', 'main');
             core.info(`Using default main_branch: main`);
 
-      - name: Ensure Issue Branches Exist
+      - name: Ensure Issue Branch Exists
         id: ensure_branches
         uses: actions/github-script@v7
         with:
@@ -98,7 +98,6 @@ jobs:
 
             const mainBranch = '${{ steps.detect_main_branch.outputs.main_branch }}';
             const issueBranch = `feature/issue-${issueNumber}`;
-            const workBranch = `auto/requirement-analysis-issue-${issueNumber}`;
 
             async function getRef(branch) {
               return github.rest.git.getRef({
@@ -134,17 +133,15 @@ jobs:
             const mainSha = mainRef.data.object.sha;
             core.info(`Main branch ${mainBranch} at ${mainSha}`);
 
-            const issueSha = await ensureBranch(issueBranch, mainSha);
-            await ensureBranch(workBranch, issueSha);
+            await ensureBranch(issueBranch, mainSha);
 
             core.setOutput('issue_branch', issueBranch);
-            core.setOutput('work_branch', workBranch);
 
       - name: Checkout Work Branch
         uses: actions/checkout@v4
         with:
           repository: ${{ inputs.repository }}
-          ref: auto/requirement-analysis-issue-${{ inputs.issue_number }}
+          ref: ${{ steps.ensure_branches.outputs.issue_branch }}
           fetch-depth: 0
           token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
