@@ -249,6 +249,23 @@ jobs:
             ${{ steps.pr_context.outputs.base_ref }} \
             +refs/pull/${{ steps.pr_context.outputs.pr_number }}/head
 
+      - name: Load SDD Specs Guidance
+        if: steps.validate_stage.outputs.should_run == 'true'
+        id: sdd_guidance
+        run: |
+          SDD_GUIDANCE_FILE=".sdd/prompts/sdd-specs-guidance.md"
+          if [ -f "$SDD_GUIDANCE_FILE" ]; then
+            echo "sdd_guidance_available=true" >> $GITHUB_OUTPUT
+            {
+              echo 'SDD_SPECS_GUIDANCE<<EOF'
+              cat "$SDD_GUIDANCE_FILE"
+              echo 'EOF'
+            } >> $GITHUB_ENV
+          else
+            echo "sdd_guidance_available=false" >> $GITHUB_OUTPUT
+            echo "SDD_SPECS_GUIDANCE=" >> $GITHUB_ENV
+          fi
+
       - name: Run Codex Review
         id: run_codex
         if: steps.validate_stage.outputs.should_run == 'true'
@@ -306,6 +323,9 @@ jobs:
             - [x] **Q2**：[问题描述] — 答案：[已获取的答案]
             ```
 
+            # SDD Specs Guidance (if available)
+            ${{ env.SDD_SPECS_GUIDANCE }}
+
             # Task
             Review **only the changes introduced by this PR** and evaluate them against these criteria:
 
@@ -314,6 +334,7 @@ jobs:
             3. **Consistency**: Do user stories align with business flows? Are acceptance criteria complete?
             4. **Feasibility**: Are non-functional requirements specific and measurable?
             5. **Quality**: Are Mermaid diagrams syntactically valid? Are there logical gaps in flows?
+            6. **SDD Specs 一致性**（如项目存在 `.sdd/specs/` 目录）：根据上述 SDD Specs Guidance 检查需求与现有规格的一致性
 
             # Output Format
             Write your review comment in **Chinese** using this structure:
@@ -373,6 +394,10 @@ jobs:
             - 非功能需求：Table covering 性能, 安全, 兼容, 可观测性 with measurable criteria
             - 待澄清问题：Checklist of open questions with status
             </document_template>
+
+            <sdd_specs_guidance>
+            ${{ env.SDD_SPECS_GUIDANCE }}
+            </sdd_specs_guidance>
 
             <task>
             Review ONLY the changes introduced in this PR (diff between base and head SHA). For each issue found:
