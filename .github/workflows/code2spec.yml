@@ -9,7 +9,6 @@
 #     generate:
 #       uses: AICT-PoC/ai-coding-repo-template/.github/workflows/code2spec.yml@main
 #       with:
-#         target_repo: owner/repo
 #         repo_ref: master
 #       secrets: inherit
 # =============================================================================
@@ -19,10 +18,6 @@ name: Code2Spec (Reusable)
 on:
   workflow_call:
     inputs:
-      target_repo:
-        description: '目标仓库 (格式: owner/repo)'
-        required: true
-        type: string
       repo_ref:
         description: '分支或 tag'
         required: false
@@ -129,7 +124,7 @@ jobs:
       - name: Parse repo info
         id: repo-info
         run: |
-          REPO="${{ inputs.target_repo }}"
+          REPO="${{ github.repository }}"
           OWNER=$(echo $REPO | cut -d'/' -f1)
           NAME=$(echo $REPO | cut -d'/' -f2)
           echo "owner=$OWNER" >> $GITHUB_OUTPUT
@@ -140,13 +135,13 @@ jobs:
         run: |
           set -e
           REPO_REF="${{ inputs.repo_ref }}"
-          echo "📥 Cloning ${{ inputs.target_repo }} (branch: $REPO_REF)..."
+          echo "📥 Cloning ${{ github.repository }} (branch: $REPO_REF)..."
 
           if ! git clone --branch "$REPO_REF" \
-            https://x-access-token:${{ secrets.GH_PAT }}@github.com/${{ inputs.target_repo }}.git \
+            https://x-access-token:${{ secrets.GH_PAT }}@github.com/${{ github.repository }}.git \
             target_repo 2>&1; then
             echo "❌ Failed to clone repository. Please check:"
-            echo "   - GH_PAT secret has access to ${{ inputs.target_repo }}"
+            echo "   - GH_PAT secret has access to ${{ github.repository }}"
             echo "   - Repository exists and branch '$REPO_REF' exists"
             exit 1
           fi
@@ -397,7 +392,7 @@ jobs:
           cat workflow_config.yaml
 
           set -e
-          echo "::group::Running spec_gen_workflow for ${{ inputs.target_repo }}"
+          echo "::group::Running spec_gen_workflow for ${{ github.repository }}"
 
           spec-gen \
             target_repo \
@@ -455,7 +450,7 @@ jobs:
       - name: Add to summary
         if: always()
         run: |
-          echo "## ${{ inputs.target_repo }}" >> $GITHUB_STEP_SUMMARY
+          echo "## ${{ github.repository }}" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           if [ "${{ steps.generate.outputs.success }}" == "true" ]; then
             echo "✅ **Success**" >> $GITHUB_STEP_SUMMARY
@@ -589,7 +584,7 @@ jobs:
           git push -u origin $BRANCH
 
           # 获取目标仓库的默认分支
-          DEFAULT_BRANCH=$(gh repo view ${{ inputs.target_repo }} --json defaultBranchRef --jq '.defaultBranchRef.name')
+          DEFAULT_BRANCH=$(gh repo view ${{ github.repository }} --json defaultBranchRef --jq '.defaultBranchRef.name')
           echo "default_branch=$DEFAULT_BRANCH" >> $GITHUB_OUTPUT
           echo "📌 Target repo default branch: $DEFAULT_BRANCH"
 
@@ -616,7 +611,7 @@ jobs:
           fi
 
           PR_URL=$(gh pr create \
-            --repo ${{ inputs.target_repo }} \
+            --repo ${{ github.repository }} \
             --base "$DEFAULT_BRANCH" \
             --title "chore: Add SDD Specs" \
             --body "## SDD Specs Generated
@@ -706,7 +701,7 @@ jobs:
         run: |
           if [ -n "${{ steps.create-pr.outputs.pr_url }}" ]; then
             echo "### Pull Request" >> $GITHUB_STEP_SUMMARY
-            echo "🔗 [${{ inputs.target_repo }}#PR](${{ steps.create-pr.outputs.pr_url }})" >> $GITHUB_STEP_SUMMARY
+            echo "🔗 [${{ github.repository }}#PR](${{ steps.create-pr.outputs.pr_url }})" >> $GITHUB_STEP_SUMMARY
           fi
           if [ "${{ steps.commit-to-branch.outputs.committed }}" == "true" ]; then
             echo "### Committed to Branch" >> $GITHUB_STEP_SUMMARY
