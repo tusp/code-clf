@@ -26,50 +26,10 @@ on:
         required: false
         default: 'master'
         type: string
-      llm_provider:
-        description: 'LLM 提供商'
-        required: false
-        default: 'anthropic'
-        type: string
-      llm_model:
-        description: 'LLM 模型'
-        required: false
-        default: 'claude-opus-4-5-20251101'
-        type: string
-      max_concurrency:
-        description: '最大并发数'
-        required: false
-        default: '5'
-        type: string
-      create_pr:
-        description: '是否创建 PR 到目标仓库'
-        required: false
-        default: true
-        type: boolean
-      commit_to_branch:
-        description: '是否直接 commit 到当前分支 (仅 PR 触发时有效)'
-        required: false
-        default: false
-        type: boolean
       extra_ignore_dirs:
         description: '额外忽略的目录 (JSON数组格式，如 ["dist", "vendor"])'
         required: false
         default: '[]'
-        type: string
-      workflow_version:
-        description: 'spec_gen_workflow 版本'
-        required: false
-        default: '1.0.0'
-        type: string
-      milestone_context_urls:
-        description: 'Milestone上下文文件URL列表 (JSON数组，支持GitHub raw URL)'
-        required: false
-        default: '[]'
-        type: string
-      predefined_specs_repo:
-        description: '预定义Spec文件仓库 (格式: owner/repo[@ref]，如 AICT-PoC/my-specs@main)'
-        required: false
-        default: ''
         type: string
 
   # 方式2: Issue/PR 评论触发 (评论 /spec-gen)
@@ -218,18 +178,19 @@ jobs:
 
           case "$TRIGGER_TYPE" in
             manual)
-              # workflow_dispatch: 使用 inputs
+              # workflow_dispatch: 只从 inputs 获取用户可见参数，其他使用默认值
               TARGET_REPOS='${{ inputs.target_repos }}'
               REPO_REF='${{ inputs.repo_ref }}'
-              COMMIT_TO_BRANCH='${{ inputs.commit_to_branch }}'
-              LLM_PROVIDER='${{ inputs.llm_provider }}'
-              LLM_MODEL='${{ inputs.llm_model }}'
-              MAX_CONCURRENCY='${{ inputs.max_concurrency }}'
-              CREATE_PR='${{ inputs.create_pr }}'
               EXTRA_IGNORE_DIRS='${{ inputs.extra_ignore_dirs }}'
-              WORKFLOW_VERSION='${{ inputs.workflow_version }}'
-              MILESTONE_CONTEXT_URLS='${{ inputs.milestone_context_urls }}'
-              PREDEFINED_SPECS_REPO='${{ inputs.predefined_specs_repo }}'
+              # 以下参数使用默认值，不通过可见参数与用户交互
+              COMMIT_TO_BRANCH='false'
+              LLM_PROVIDER='anthropic'
+              LLM_MODEL='claude-opus-4-5-20251101'
+              MAX_CONCURRENCY='5'
+              CREATE_PR='true'
+              WORKFLOW_VERSION='1.0.0'
+              MILESTONE_CONTEXT_URLS='[]'
+              PREDEFINED_SPECS_REPO=''
               ;;
 
             pr_comment)
