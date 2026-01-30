@@ -173,7 +173,7 @@ jobs:
             </task>
 
             <workflow>
-            You should create Claude tasks for each phase and each task within them.
+            Execute the following phases in order. Confirm status after each phase before proceeding.
 
             ### Phase 1: Environment Setup
 
@@ -313,5 +313,4 @@ jobs:
             </error_handling>
           claude_args: |
             --model "claude-opus-4-5-20251101"
-            --append-system-prompt "When compacting, always preserve the full custom instruction."
             --allowedTools "Read,Write,Edit,Bash(git:*),Bash(sed:*),Bash(gh pr:*),Bash(date),Bash(test:*)"
