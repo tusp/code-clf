@@ -312,4 +312,5 @@ jobs:
             </output_format>
           claude_args: |
             --model "claude-opus-4-5-20251101"
+            --append-system-prompt "When compacting, always preserve the full custom instruction."
             --allowedTools "Read,Write,Edit,Bash(git:*),Bash(sed:*),Bash(mkdir:*),Bash(gh pr:*),Bash(gh issue:*),Bash(date)"
