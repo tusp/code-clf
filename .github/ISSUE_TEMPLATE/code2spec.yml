@@ -1,7 +1,7 @@
 name: Code2Spec 生成
 description: 触发 AI 生成 SDD 规格文档
 title: "[Code2Spec] "
-labels: ["Code2Spec"]
+labels: ["code2spec"]
 body:
   - type: markdown
     attributes:
