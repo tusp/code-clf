@@ -103,11 +103,17 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
-      - name: Fetch SDD Specs Guidance
+      - name: Download SDD guidance
         id: sdd_guidance
+        env:
+          GH_TOKEN: ${{ secrets.CALLER_GITHUB_TOKEN }}
         run: |
-          SDD_GUIDANCE_URL="https://raw.githubusercontent.com/ndhy-ai-coding/ai-coding-workflows/code2spec/.sdd/prompts/sdd-specs-guidance.md"
-          if curl -sSf "$SDD_GUIDANCE_URL" -o /tmp/sdd-specs-guidance.md 2>/dev/null; then
+          SDD_GUIDANCE_URL="https://github.com/ndhy-ai-coding/ai-coding-workflows/blob/code2spec/.sdd/prompts/sdd-specs-guidance.md"
+
+          # 转换为 raw URL 并使用认证下载
+          RAW_URL=$(echo "$SDD_GUIDANCE_URL" | sed 's|github.com|raw.githubusercontent.com|' | sed 's|/blob/|/|')
+
+          if curl -sSf -H "Authorization: token $GH_TOKEN" "$RAW_URL" -o /tmp/sdd-specs-guidance.md 2>/dev/null; then
             echo "sdd_guidance_available=true" >> $GITHUB_OUTPUT
             {
               echo 'SDD_SPECS_GUIDANCE<<EOF'
