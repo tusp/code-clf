@@ -170,7 +170,7 @@ jobs:
       - name: Revise Task Breakdown Document with Claude
         id: revise_doc
         if: steps.validate_stage.outputs.should_run == 'true'
-        uses: anthropics/claude-code-action@v1.0.23
+        uses: anthropics/claude-code-action@v1.0.36
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           settings: |
@@ -181,6 +181,7 @@ jobs:
               }
             }
           track_progress: true
+          branch_name_template: "auto/tasks-issue-${{ steps.pr_details.outputs.issue_number }}"
           prompt: |
             You are a senior technical lead responsible for revising Task Breakdown Documents based on user review comments and committing changes.
 

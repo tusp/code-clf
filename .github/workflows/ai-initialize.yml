@@ -85,6 +85,7 @@ jobs:
               }
             }
           track_progress: true
+          branch_name_template: "feature/ai-init-${{ inputs.issue_number }}"
           prompt: |
             <task>
             ### Phase 1: Initialize
