@@ -19,8 +19,8 @@ on:
       main_branch:
         type: string
         required: false
-        default: "master"
-        description: "Main branch name (master or main)"
+        default: ""
+        description: "Fallback main branch name. Priority: 1) issue body 2) this input 3) default 'main'"
     secrets:
       CALLER_GITHUB_TOKEN:
         required: true
@@ -41,7 +41,53 @@ jobs:
       group: ai-coding-group
     timeout-minutes: 30
     steps:
-      - name: Ensure Issue Branches Exist
+      - name: Detect main branch
+        id: detect_main_branch
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+          script: |
+            const inputMainBranch = '${{ inputs.main_branch }}';
+            const [owner, repo] = '${{ inputs.repository }}'.split('/');
+            const issueNumber = ${{ inputs.issue_number }};
+            
+            // 优先从 issue body 解析
+            try {
+              const { data: issue } = await github.rest.issues.get({
+                owner,
+                repo,
+                issue_number: issueNumber
+              });
+              
+              const body = issue.body || '';
+              // 匹配 GitHub Issue Form 生成的格式: ### 主分支\n\n<branch_name>
+              const match = body.match(/### 主分支\s*\n\n([^\n]+)/i);
+              
+              if (match && match[1].trim()) {
+                const mainBranch = match[1].trim();
+                // 忽略 GitHub Issue 表单未填写时的默认值
+                if (mainBranch !== '_No response_') {
+                  core.setOutput('main_branch', mainBranch);
+                  core.info(`Using main_branch from issue body: ${mainBranch}`);
+                  return;
+                }
+              }
+            } catch (error) {
+              core.warning(`Failed to fetch issue: ${error.message}`);
+            }
+            
+            // 其次使用 caller 传入的值
+            if (inputMainBranch) {
+              core.setOutput('main_branch', inputMainBranch);
+              core.info(`Using main_branch from workflow input: ${inputMainBranch}`);
+              return;
+            }
+            
+            // 默认使用 main
+            core.setOutput('main_branch', 'main');
+            core.info(`Using default main_branch: main`);
+
+      - name: Ensure Issue Branch Exists
         id: ensure_branches
         uses: actions/github-script@v7
         with:
@@ -50,9 +96,8 @@ jobs:
             const issueNumber = ${{ inputs.issue_number }};
             const [owner, repo] = "${{ inputs.repository }}".split("/");
 
-            const mainBranch = '${{ inputs.main_branch }}';
+            const mainBranch = '${{ steps.detect_main_branch.outputs.main_branch }}';
             const issueBranch = `feature/issue-${issueNumber}`;
-            const workBranch = `auto/requirement-analysis-issue-${issueNumber}`;
 
             async function getRef(branch) {
               return github.rest.git.getRef({
@@ -88,17 +133,15 @@ jobs:
             const mainSha = mainRef.data.object.sha;
             core.info(`Main branch ${mainBranch} at ${mainSha}`);
 
-            const issueSha = await ensureBranch(issueBranch, mainSha);
-            await ensureBranch(workBranch, issueSha);
+            await ensureBranch(issueBranch, mainSha);
 
             core.setOutput('issue_branch', issueBranch);
-            core.setOutput('work_branch', workBranch);
 
       - name: Checkout Work Branch
         uses: actions/checkout@v4
         with:
           repository: ${{ inputs.repository }}
-          ref: auto/requirement-analysis-issue-${{ inputs.issue_number }}
+          ref: ${{ steps.ensure_branches.outputs.issue_branch }}
           fetch-depth: 0
           token: ${{ secrets.CALLER_GITHUB_TOKEN }}
 
@@ -107,7 +150,7 @@ jobs:
 
       - name: Generate requirement analysis
         id: generate_doc
-        uses: anthropics/claude-code-action@v1.0.23
+        uses: anthropics/claude-code-action@v1.0.36
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           settings: |
@@ -118,6 +161,9 @@ jobs:
               }
             }
           track_progress: true
+          show_full_output: true
+          base_branch: "${{ steps.detect_main_branch.outputs.main_branch }}"
+          branch_name_template: "auto/requirement-analysis-issue-${{ inputs.issue_number }}"
           prompt: |
             <role>
             You are a senior product manager and technical architect. You excel at transforming raw requirements into structured requirement analysis documents and are proficient in Git workflows and GitHub collaboration processes.
@@ -130,7 +176,7 @@ jobs:
             - **Branch Strategy**:
               - Feature branch: `feature/issue-${{ inputs.issue_number }}`
               - Working branch: `auto/requirement-analysis-issue-${{ inputs.issue_number }}`
-              - Base branch: `${{ inputs.main_branch }}`
+              - Base branch: `${{ steps.detect_main_branch.outputs.main_branch }}`
             </context>
 
             <task>
