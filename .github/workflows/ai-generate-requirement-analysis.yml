@@ -114,10 +114,12 @@ jobs:
 
           if curl -sL -H "Authorization: token $GH_TOKEN" -o /tmp/sdd-specs-guidance.md "$RAW_URL"; then
             echo "sdd_guidance_available=true" >> $GITHUB_OUTPUT
+            # 生成随机分隔符，彻底避免冲突
+            DELIMITER="GHEOF_$(openssl rand -hex 8)"
             {
-              echo 'SDD_SPECS_GUIDANCE<<EOF'
+              echo "SDD_SPECS_GUIDANCE<<${DELIMITER}"
               cat /tmp/sdd-specs-guidance.md
-              echo 'EOF'
+              echo "${DELIMITER}"
             } >> $GITHUB_ENV
           else
             echo "sdd_guidance_available=false" >> $GITHUB_OUTPUT
