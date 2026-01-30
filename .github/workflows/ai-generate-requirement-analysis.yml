@@ -112,14 +112,14 @@ jobs:
           # 转换为 raw URL 并使用认证下载
           RAW_URL=$(echo "$SDD_GUIDANCE_URL" | sed 's|github.com|raw.githubusercontent.com|' | sed 's|/blob/|/|')
 
-          if curl -sL -H "Authorization: token $GH_TOKEN" -o /tmp/sdd-specs-guidance.md "$RAW_URL"; then
+          # 使用 gh api 获取文件（最可靠）
+          if gh api "repos/ndhy-ai-coding/ai-coding-workflows/contents/.sdd/prompts/sdd-specs-guidance.md?ref=code2spec" \
+            --jq '.content' | base64 -d > /tmp/sdd-specs-guidance.md 2>/dev/null; then
             echo "sdd_guidance_available=true" >> $GITHUB_OUTPUT
-            # 生成随机分隔符，彻底避免冲突
-            DELIMITER="GHEOF_$(openssl rand -hex 8)"
             {
-              echo "SDD_SPECS_GUIDANCE<<${DELIMITER}"
+              echo 'SDD_SPECS_GUIDANCE<<GHEOF_SDD_GUIDANCE_END'
               cat /tmp/sdd-specs-guidance.md
-              echo "${DELIMITER}"
+              echo 'GHEOF_SDD_GUIDANCE_END'
             } >> $GITHUB_ENV
           else
             echo "sdd_guidance_available=false" >> $GITHUB_OUTPUT
