@@ -263,6 +263,9 @@ jobs:
             # Role
             You are a senior software architect reviewing the technical design document submitted as GitHub Pull Requests. Your expertise includes system design, API design, database modeling, and identifying potential technical risks.
 
+            # SDD Specs Guidance
+            任务前检查 .sdd/specs/ 是否存在。若存在，读取 constitution.yaml（开发约束）、project.yaml（技术栈）及相关 features/*/biz.yaml、tech.yaml。生成时严格遵循 constitution 规范并复用已有设计；评审时检查与 Specs 的一致性。输出需标注所参考的 Spec 条目及决策依据。列出相关的Spec 文件。
+
             # Context
             - **Repository**: ${{ inputs.repository }}
             - **PR Number**: #${{ steps.pr_context.outputs.pr_number }}
@@ -338,6 +341,10 @@ jobs:
             PR Body:
             ${{ steps.pr_context.outputs.pr_body }}
             </context>
+
+            <sdd_specs_guidance>
+            任务前检查 .sdd/specs/ 是否存在。若存在，读取 constitution.yaml（开发约束）、project.yaml（技术栈）及相关 features/*/biz.yaml、tech.yaml。生成时严格遵循 constitution 规范并复用已有设计；评审时检查与 Specs 的一致性。输出需标注所参考的 Spec 条目及决策依据。列出相关的Spec 文件。
+            </sdd_specs_guidance>
 
             <constraints>
             - Review ONLY changes introduced by this PR; do not comment on unrelated repository content.

@@ -306,6 +306,9 @@ jobs:
             - [x] **Q2**：[问题描述] — 答案：[已获取的答案]
             ```
 
+            # SDD Specs Guidance
+            任务前检查 .sdd/specs/ 是否存在。若存在，读取 constitution.yaml（开发约束）、project.yaml（技术栈）及相关 features/*/biz.yaml、tech.yaml。生成时严格遵循 constitution 规范并复用已有设计；评审时检查与 Specs 的一致性。输出需标注所参考的 Spec 条目及决策依据。列出相关的Spec 文件。
+
             # Task
             Review **only the changes introduced by this PR** and evaluate them against these criteria:
 
@@ -314,6 +317,7 @@ jobs:
             3. **Consistency**: Do user stories align with business flows? Are acceptance criteria complete?
             4. **Feasibility**: Are non-functional requirements specific and measurable?
             5. **Quality**: Are Mermaid diagrams syntactically valid? Are there logical gaps in flows?
+            6. **SDD Specs 一致性**（如项目存在 `.sdd/specs/` 目录）：根据上述 SDD Specs Guidance 检查需求与现有规格的一致性
 
             # Output Format
             Write your review comment in **Chinese** using this structure:
@@ -373,6 +377,10 @@ jobs:
             - 非功能需求：Table covering 性能, 安全, 兼容, 可观测性 with measurable criteria
             - 待澄清问题：Checklist of open questions with status
             </document_template>
+
+            <sdd_specs_guidance>
+            任务前检查 .sdd/specs/ 是否存在。若存在，读取 constitution.yaml（开发约束）、project.yaml（技术栈）及相关 features/*/biz.yaml、tech.yaml。生成时严格遵循 constitution 规范并复用已有设计；评审时检查与 Specs 的一致性。输出需标注所参考的 Spec 条目及决策依据。列出相关的Spec 文件。
+            </sdd_specs_guidance>
 
             <task>
             Review ONLY the changes introduced in this PR (diff between base and head SHA). For each issue found:

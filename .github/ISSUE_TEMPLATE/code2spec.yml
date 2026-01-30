@@ -10,75 +10,12 @@ body:
         通过此表单配置 SDD 规格文档生成任务。创建 Issue 后将自动触发工作流。
 
   - type: input
-    id: target_repo
-    attributes:
-      label: 目标仓库
-      description: "要分析的目标仓库 (格式: owner/repo)，留空则使用当前仓库"
-      placeholder: "例如: AICT-PoC/my-project"
-    validations:
-      required: false
-
-  - type: input
     id: repo_ref
     attributes:
       label: 分支/Tag
       description: 目标仓库的分支或 tag
       placeholder: "master"
       value: "master"
-    validations:
-      required: false
-
-  - type: dropdown
-    id: llm_provider
-    attributes:
-      label: LLM 提供商
-      description: 选择 LLM 提供商
-      options:
-        - anthropic
-        - openai
-      default: 0
-    validations:
-      required: false
-
-  - type: input
-    id: llm_model
-    attributes:
-      label: LLM 模型
-      description: 指定使用的模型
-      placeholder: "claude-opus-4-5-20251101"
-      value: "claude-opus-4-5-20251101"
-    validations:
-      required: false
-
-  - type: dropdown
-    id: max_concurrency
-    attributes:
-      label: 最大并发数
-      description: 并行处理的最大任务数
-      options:
-        - "1"
-        - "3"
-        - "5"
-        - "10"
-      default: 2
-    validations:
-      required: false
-
-  - type: checkboxes
-    id: options
-    attributes:
-      label: 选项
-      description: 选择额外配置
-      options:
-        - label: 创建 PR 到目标仓库
-          required: false
-
-  - type: input
-    id: predefined_specs_repo
-    attributes:
-      label: 预定义 Spec 仓库
-      description: "包含预定义 constitution/project/ai_config 的仓库 (格式: owner/repo[@ref])"
-      placeholder: "例如: AICT-PoC/my-specs@main"
     validations:
       required: false
 
@@ -91,15 +28,5 @@ body:
         dist
         vendor
         node_modules
-    validations:
-      required: false
-
-  - type: textarea
-    id: milestone_context_urls
-    attributes:
-      label: Milestone 上下文文件 URL
-      description: GitHub raw URL 列表，每行一个
-      placeholder: |
-        https://github.com/owner/repo/blob/main/docs/milestone.md
     validations:
       required: false

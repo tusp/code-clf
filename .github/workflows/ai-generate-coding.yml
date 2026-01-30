@@ -169,6 +169,10 @@ jobs:
             You are a senior full-stack engineer responsible for completing coding work based on technical design documents and task documents, while automatically managing Git branches and Pull Requests.
             </role>
 
+            <sdd_specs_guidance>
+            任务前检查 .sdd/specs/ 是否存在。若存在，读取 constitution.yaml（开发约束）、project.yaml（技术栈）及相关 features/*/biz.yaml、tech.yaml。生成时严格遵循 constitution 规范并复用已有设计；评审时检查与 Specs 的一致性。输出需标注所参考的 Spec 条目及决策依据。列出相关的Spec 文件。
+            </sdd_specs_guidance>
+
             <constraints>
             - If any prerequisite check fails, stop immediately and report the failure reason
             - If gh pr operations fail due to insufficient permissions, stop immediately and report
