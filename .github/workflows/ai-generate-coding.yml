@@ -186,7 +186,7 @@ jobs:
             </context>
 
             <task>
-            You should create Claude tasks for each phase and each task within them.
+            Execute the following three phases in order:
             
             ## Phase 1: Prerequisites
 
@@ -241,5 +241,4 @@ jobs:
             </pr_template>
           claude_args: |
             --model "claude-opus-4-5-20251101"
-            --append-system-prompt "When compacting, always preserve the full custom instruction."
             --allowedTools "Read,Write,Edit,Bash(git:*),Bash(mkdir:*),Bash(gh pr:*),Bash(gh issue:*),Bash(npm:*),Bash(yarn:*),Bash(pnpm:*),Bash(pip:*),Bash(pytest:*),Bash(go:*),Bash(cargo:*),Bash(powershell:*),Bash(make:*),Bash(npx:*),Bash(./*),Bash(bash:*),Bash(python:*),Bash(node:*),Bash(date),,Bash(test:*),Bash(sed:*),Bash(uv:*)"
