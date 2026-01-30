@@ -29,8 +29,6 @@ on:
     secrets:
       CALLER_GITHUB_TOKEN:
         required: true
-      GH_PAT:
-        required: true
       PAT_TOKEN:
         required: true
       OPENAI_API_KEY:

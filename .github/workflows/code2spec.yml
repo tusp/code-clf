@@ -45,8 +45,6 @@ on:
         default: ''
         type: string
     secrets:
-      GH_PAT:
-        required: true
       ANTHROPIC_API_KEY:
         required: false
       OPENAI_API_KEY:
