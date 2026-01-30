@@ -22,6 +22,9 @@ on:
         default: "master"
         description: "Main branch name (master or main)"
     secrets:
+      GH_PAT:
+        required: false
+        description: "GitHub PAT for downloading SDD guidance from private repos"
       CALLER_GITHUB_TOKEN:
         required: true
       ANTHROPIC_API_KEY:
@@ -109,17 +112,13 @@ jobs:
         run: |
           SDD_GUIDANCE_URL="https://github.com/ndhy-ai-coding/ai-coding-workflows/blob/code2spec/.sdd/prompts/sdd-specs-guidance.md"
 
-          # 转换为 raw URL 并使用认证下载
-          RAW_URL=$(echo "$SDD_GUIDANCE_URL" | sed 's|github.com|raw.githubusercontent.com|' | sed 's|/blob/|/|')
-
-          # 使用 gh api 获取文件（最可靠）
-          if gh api "repos/ndhy-ai-coding/ai-coding-workflows/contents/.sdd/prompts/sdd-specs-guidance.md?ref=code2spec" \
-            --jq '.content' | base64 -d > /tmp/sdd-specs-guidance.md 2>/dev/null; then
+           # 使用 gh api 下载私有仓库文件
+          if gh api -H "Accept: application/vnd.github.raw" "/repos/ndhy-ai-coding/ai-coding-workflows/contents/.sdd/prompts/sdd-specs-guidance.md?ref=code2spec" > /tmp/sdd-specs-guidance.md 2>/dev/null; then
             echo "sdd_guidance_available=true" >> $GITHUB_OUTPUT
             {
-              echo 'SDD_SPECS_GUIDANCE<<GHEOF_SDD_GUIDANCE_END'
+              echo 'SDD_SPECS_GUIDANCE<<EOF'
               cat /tmp/sdd-specs-guidance.md
-              echo 'GHEOF_SDD_GUIDANCE_END'
+              echo 'EOF'
             } >> $GITHUB_ENV
           else
             echo "sdd_guidance_available=false" >> $GITHUB_OUTPUT
