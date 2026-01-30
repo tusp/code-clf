@@ -24,6 +24,8 @@ on:
     secrets:
       CALLER_GITHUB_TOKEN:
         required: true
+      GH_PAT:
+        required: true
       ANTHROPIC_API_KEY:
         required: true
       AI_PROXY_GATEWAY_URL:
