@@ -253,14 +253,14 @@ jobs:
         if: steps.validate_stage.outputs.should_run == 'true'
         id: sdd_guidance
         env:
-          GH_PAT: ${{ secrets.GH_PAT }}
+          GH_TOKEN: ${{ secrets.PAT_TOKEN }}
         run: |
           SDD_GUIDANCE_URL="https://github.com/ndhy-ai-coding/ai-coding-workflows/blob/code2spec/.sdd/prompts/sdd-specs-guidance.md"
 
-          # 转换为 raw URL 并使用认证下载
+          # 转换为 raw URL 并使用 gh api 下载
           RAW_URL=$(echo "$SDD_GUIDANCE_URL" | sed 's|github.com|raw.githubusercontent.com|' | sed 's|/blob/|/|')
 
-          if curl -sSf -H "Authorization: token $GH_PAT" "$RAW_URL" -o /tmp/sdd-specs-guidance.md 2>/dev/null; then
+          if gh api -H "Accept: application/vnd.github.raw" "/repos/ndhy-ai-coding/ai-coding-workflows/contents/.sdd/prompts/sdd-specs-guidance.md?ref=code2spec" > /tmp/sdd-specs-guidance.md 2>/dev/null; then
             echo "sdd_guidance_available=true" >> $GITHUB_OUTPUT
             {
               echo 'SDD_SPECS_GUIDANCE<<EOF'
