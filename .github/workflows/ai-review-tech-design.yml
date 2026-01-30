@@ -249,29 +249,6 @@ jobs:
             ${{ steps.pr_context.outputs.base_ref }} \
             +refs/pull/${{ steps.pr_context.outputs.pr_number }}/head
 
-      - name: Download SDD guidance
-        if: steps.validate_stage.outputs.should_run == 'true'
-        id: sdd_guidance
-        env:
-          GH_PAT: ${{ secrets.GH_PAT }}
-        run: |
-          SDD_GUIDANCE_URL="https://github.com/ndhy-ai-coding/ai-coding-workflows/blob/code2spec/.sdd/prompts/sdd-specs-guidance.md"
-
-          # 转换为 raw URL 并使用认证下载
-          RAW_URL=$(echo "$SDD_GUIDANCE_URL" | sed 's|github.com|raw.githubusercontent.com|' | sed 's|/blob/|/|')
-
-          if curl -sSf -H "Authorization: token $GH_PAT" "$RAW_URL" -o /tmp/sdd-specs-guidance.md 2>/dev/null; then
-            echo "sdd_guidance_available=true" >> $GITHUB_OUTPUT
-            {
-              echo 'SDD_SPECS_GUIDANCE<<EOF'
-              cat /tmp/sdd-specs-guidance.md
-              echo 'EOF'
-            } >> $GITHUB_ENV
-          else
-            echo "sdd_guidance_available=false" >> $GITHUB_OUTPUT
-            echo "SDD_SPECS_GUIDANCE=" >> $GITHUB_ENV
-          fi
-
       - name: Run Codex Review
         id: run_codex
         if: steps.validate_stage.outputs.should_run == 'true'
@@ -286,8 +263,8 @@ jobs:
             # Role
             You are a senior software architect reviewing the technical design document submitted as GitHub Pull Requests. Your expertise includes system design, API design, database modeling, and identifying potential technical risks.
 
-            # SDD Specs Guidance (if available)
-            ${{ env.SDD_SPECS_GUIDANCE }}
+            # SDD Specs Guidance
+            任务前检查 .sdd/specs/ 是否存在。若存在，读取 constitution.yaml（开发约束）、project.yaml（技术栈）及相关 features/*/biz.yaml、tech.yaml。生成时严格遵循 constitution 规范并复用已有设计；评审时检查与 Specs 的一致性。输出需标注所参考的 Spec 条目及决策依据。列出相关的Spec 文件。
 
             # Context
             - **Repository**: ${{ inputs.repository }}
@@ -366,7 +343,7 @@ jobs:
             </context>
 
             <sdd_specs_guidance>
-            ${{ env.SDD_SPECS_GUIDANCE }}
+            任务前检查 .sdd/specs/ 是否存在。若存在，读取 constitution.yaml（开发约束）、project.yaml（技术栈）及相关 features/*/biz.yaml、tech.yaml。生成时严格遵循 constitution 规范并复用已有设计；评审时检查与 Specs 的一致性。输出需标注所参考的 Spec 条目及决策依据。列出相关的Spec 文件。
             </sdd_specs_guidance>
 
             <constraints>
