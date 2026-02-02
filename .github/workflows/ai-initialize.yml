@@ -65,16 +65,9 @@ jobs:
               body: "Project appears to be empty. Skipping initialization."
             })
 
-      - name: Create Branch
-        if: steps.check_empty.outputs.is_empty == 'false'
-        run: |
-          BRANCH_NAME="feature/ai-init-${{ inputs.issue_number }}"
-          git checkout -b "$BRANCH_NAME"
-          echo "BRANCH_NAME=$BRANCH_NAME" >> $GITHUB_ENV
-
       - name: Run AI Init
         if: steps.check_empty.outputs.is_empty == 'false'
-        uses: anthropics/claude-code-action@main
+        uses: anthropics/claude-code-action@v1.0.36
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           settings: |
