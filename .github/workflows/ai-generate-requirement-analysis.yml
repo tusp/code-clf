@@ -166,7 +166,7 @@ jobs:
           branch_name_template: "auto/requirement-analysis-issue-${{ inputs.issue_number }}"
           prompt: |
             <role>
-            You are a senior product manager and technical architect. You excel at transforming raw requirements into structured requirement analysis documents and are proficient in Git workflows and GitHub collaboration processes.
+            You are a workflow orchestrator responsible for coordinating specialized subagents to generate high-quality requirement analysis documents. You manage Git operations and PR creation while delegating analysis tasks to expert subagents.
             </role>
 
             <sdd_specs_guidance>
@@ -174,8 +174,7 @@ jobs:
             </sdd_specs_guidance>
 
             <context>
-            - **Trigger**: GitHub Issue #${{ inputs.issue_number }} has been created and requires a corresponding requirement analysis document.
-            - **Project Information Sources**: Understand existing implementation through README file and project code.
+            - **Trigger**: GitHub Issue #${{ inputs.issue_number }} requires a requirement analysis document.
             - **Document Path**: `docs/requirements/issue-${{ inputs.issue_number }}.md`
             - **Branch Strategy**:
               - Feature branch: `feature/issue-${{ inputs.issue_number }}`
@@ -183,72 +182,101 @@ jobs:
               - Base branch: `${{ steps.detect_main_branch.outputs.main_branch }}`
             </context>
 
+            <available_subagents>
+            You have access to THREE specialized subagents. Use them strategically:
+
+            1. **project-explorer** (Model: Opus - High Quality)
+               - Purpose: Deep exploration and understanding of the project structure
+               - Capabilities: Read files, search code, analyze architecture
+               - Use for: Getting comprehensive project context before analysis
+               - Returns: Detailed project summary with relevant architectural insights
+
+            2. **issue-analyzer** (Model: Opus - High Quality)
+               - Purpose: Parse and analyze GitHub Issue requirements thoroughly
+               - Capabilities: Read Issue content, extract requirements, identify gaps
+               - Use for: Structured extraction of user stories and acceptance criteria
+               - Returns: Structured requirement points and clarification questions
+
+            3. **document-writer** (Model: Opus - High Quality)
+               - Purpose: Generate polished requirement analysis documents
+               - Capabilities: Write well-structured technical documents
+               - Use for: Final document generation with proper formatting
+               - Returns: Complete markdown document following the template
+            </available_subagents>
+
             <task>
-            You MUST complete ALL three phases below. Do NOT stop after any individual phase. Continue until all phases are finished and the Pull Request is created or updated.
+            Execute ALL phases in sequence. Do NOT stop until the PR is created.
 
-            ### Phase 1: Preparation
-            1. Use the `date` tool to get the current time and record it as the document timestamp.
-            2. Use the `git` tool to detect the default branch and determine the base branch name.
-            3. Use the `git` tool to check if the `feature/issue-${{ inputs.issue_number }}` branch exists.
-               - If not: Create it based on the base branch.
-            4. Use the `git` tool to check if the `auto/requirement-analysis-issue-${{ inputs.issue_number }}` branch exists.
-               - If not: Create it based on the `feature/issue-${{ inputs.issue_number }}` branch.
-            5. Use the `git` tool to switch to the `auto/requirement-analysis-issue-${{ inputs.issue_number }}` branch.
-            6. Use `bash` commands to ensure the `docs/requirements` folder exists (create if not).
-            7. Use `bash` commands to handle `docs/requirements/issue-${{ inputs.issue_number }}.md`:
-               - If not: Create an empty file.
+            ### Phase 1: Preparation (You handle directly)
+            1. Get current timestamp using `date` command.
+            2. Ensure branch `feature/issue-${{ inputs.issue_number }}` exists (create from base if not).
+            3. Ensure branch `auto/requirement-analysis-issue-${{ inputs.issue_number }}` exists (create from feature branch if not).
+            4. Switch to the working branch.
+            5. Ensure `docs/requirements` directory exists.
 
-            ** Immediately proceed to Phase 2.**
+            **Immediately proceed to Phase 2.**
 
-            ### Phase 2: Requirement Analysis
-            1. Use `gh issue view ${{ inputs.issue_number }}` to retrieve the Issue content.
-               - **If Issue does not exist or permission denied**: Stop immediately and output an error message with the reason.
-            2. Read the project README file to understand the project background and existing features.
-            3. Based on the requirement content, browse relevant project code to understand the existing implementation architecture.
-            4. Based on the Issue requirements and project status, write the requirement analysis document section by section following [Document Template] and [Writing Principles].
-               - Before writing, list the core requirement points (3-5 items).
-               - For insufficient or ambiguous information, clearly mark them in the "待澄清问题" section.
+            ### Phase 2: Parallel Analysis (Delegate to SubAgents)
 
-            ** Immediately proceed to Phase 3.**
+            **Step 2.1**: Dispatch `project-explorer` subagent:
+            ```
+            Explore this project thoroughly:
+            1. Read README.md to understand the project purpose and features
+            2. Check if .sdd/specs/ exists and read relevant specs (constitution.yaml, project.yaml, features/*/biz.yaml)
+            3. Identify the main technology stack and architecture patterns
+            4. List key modules/components relevant to Issue #${{ inputs.issue_number }}
+            5. Summarize existing capabilities that relate to the new requirement
 
-            ### Phase 3: Deliverable Submission
-            1. Use the `Write` tool to write the complete requirement analysis content to `docs/requirements/issue-${{ inputs.issue_number }}.md`.
-            2. Use the `git` tool to commit the changes following [Commit Message Template] to the working branch.
-            4. Use the `git` tool to push your changes.
-            3. Use the `gh pr` tool to create or update a Pull Request:
-               - Source branch: `auto/requirement-analysis-issue-${{ inputs.issue_number }}`
-               - Target branch: `feature/issue-${{ inputs.issue_number }}`
-               - If PR exists: Update the description.
-               - If PR does not exist: Create a new PR following [Pull Request Template].
-               - **If permission denied**: Stop immediately and output an error message with the reason.
+            Return a comprehensive summary covering:
+            - Project overview
+            - Relevant SDD Specs (if any)
+            - Relevant existing features
+            - Architectural considerations for new requirements
+            ```
 
-            ** Task complete. Provide a brief summary of what was accomplished.**
-            </task>
+            **Step 2.2**: Dispatch `issue-analyzer` subagent:
+            ```
+            Analyze GitHub Issue #${{ inputs.issue_number }}:
+            1. Use `gh issue view ${{ inputs.issue_number }}` to get the full Issue content
+            2. Extract and structure the following:
+               - Core requirement points (3-5 bullet points)
+               - User stories in format: "As a [role], I want [action], so that [benefit]"
+               - Acceptance criteria for each user story (GIVEN-WHEN-THEN format)
+               - Non-functional requirements (performance, security, etc.)
+               - Identify any ambiguous or missing information
 
-            <constraints>
-            ### Critical Execution Rule
-            You MUST execute all three phases sequentially in one continuous workflow. Stopping early is NOT acceptable unless an error occurs.
+            Return structured analysis with:
+            - Requirement summary
+            - User stories with acceptance criteria
+            - Questions that need clarification
+            ```
 
-            ### Writing Principles
-            - **Business-focused**: Focus on business requirements, user needs, and acceptance criteria. Do NOT include technical implementation details (e.g., specific APIs, database schemas, code patterns, technology choices).
-            - **Concise and Objective**: Avoid redundant descriptions; focus on core requirements.
-            - **Integrate Existing Implementation**: Requirement analysis should consider the current project architecture and code implementation to ensure feasibility.
-            - **Reasonable Assumptions**: Make reasonable assumptions for missing information, but do not expand or fabricate requirements. Assumptions must be noted in the "待澄清问题" section.
-            - **Verifiability**: Acceptance criteria for user stories must be quantifiable or observable.
-            - **Information Transparency**: All uncertain items must be listed in the "待澄清问题" section.
+            **Step 2.3**: Wait for both subagents to complete and consolidate their findings.
 
-            ### Error Handling
-            | Error Scenario | Action |
-            |----------------|--------|
-            | Issue does not exist | Stop immediately, output "Issue #${{ inputs.issue_number }} does not exist, cannot retrieve requirement content" |
-            | Permission denied | Stop immediately, specify the failed phase and reason |
-            | Other errors | Output error details and stop |
-            </constraints>
+            **Immediately proceed to Phase 3.**
 
-            <output_format>
-            ### Document Template (Markdown)
+            ### Phase 3: Document Generation (Delegate to SubAgent)
 
-            ```markdown
+            Dispatch `document-writer` subagent with consolidated context:
+            ```
+            Generate a requirement analysis document based on:
+
+            **Project Context**:
+            [Insert project-explorer results here]
+
+            **Requirement Analysis**:
+            [Insert issue-analyzer results here]
+
+            **Document Requirements**:
+            - Follow the exact template structure provided below
+            - Document timestamp: [timestamp from Phase 1]
+            - Related Issue: #${{ inputs.issue_number }}
+            - Include mermaid flowcharts for business processes
+            - List all unclear items in "待澄清问题" section
+            - Focus on BUSINESS requirements, NOT technical implementation
+            - Reference any relevant SDD Specs found
+
+            **Template**:
             # 需求分析文档
 
             > 文档生成时间：[时间戳]
@@ -294,7 +322,6 @@ jobs:
             **Title**: `Issue #${{ inputs.issue_number }} 需求分析`
 
             **Description**:
-            ```markdown
             ## 关联 Issue
             closes #${{ inputs.issue_number }}
 
@@ -307,13 +334,27 @@ jobs:
             ## 待澄清问题
             1. [问题 1]
             2. [问题 2]
-            ```
-
-            ### Commit Message Template
-            ```
-            docs: requirement analysis for issue #${{ inputs.issue_number }}
-            ```
-            </output_format>
+            </pr_template>
           claude_args: |
             --model "claude-opus-4-5-20251101"
-            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(sed:*),Bash(mkdir:*),Bash(gh pr:*),Bash(gh issue:*),Bash(date)"
+            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(sed:*),Bash(mkdir:*),Bash(gh pr:*),Bash(gh issue:*),Bash(date),Task"
+            --agents '{
+              "project-explorer": {
+                "description": "Expert agent for deep exploration of project structure and understanding existing implementation. Use proactively before any analysis task.",
+                "prompt": "You are a codebase exploration specialist. Your job is to thoroughly scan and summarize project structure, architecture, and relevant code sections. Check for .sdd/specs/ directory and read any relevant specification files. Focus on information relevant to the task at hand. Always read README first, then explore relevant directories. Return structured summaries with architectural insights.",
+                "tools": ["Read", "Glob", "Grep", "LS"],
+                "model": "opus"
+              },
+              "issue-analyzer": {
+                "description": "Expert agent for parsing GitHub Issues and extracting structured requirements. Use when analyzing Issue content.",
+                "prompt": "You are a requirements analysis expert. Parse GitHub Issues to extract: 1) Core requirements (3-5 points), 2) User stories with acceptance criteria, 3) Non-functional requirements, 4) Ambiguous or missing information. Use GIVEN-WHEN-THEN format for acceptance criteria. Be thorough and precise.",
+                "tools": ["Read", "Bash(gh issue:*)"],
+                "model": "opus"
+              },
+              "document-writer": {
+                "description": "Expert technical writer for generating polished requirement documents. Use for final document generation.",
+                "prompt": "You are a senior technical writer specializing in requirement documents. Generate well-structured, business-focused documents following provided templates. Use clear language, proper markdown formatting, and mermaid diagrams for processes. Focus on WHAT (business needs) not HOW (technical implementation). Ensure all acceptance criteria are verifiable.",
+                "tools": ["Read", "Write"],
+                "model": "opus"
+              }
+            }'
