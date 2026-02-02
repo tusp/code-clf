@@ -74,7 +74,7 @@ jobs:
 
       - name: Run AI Init
         if: steps.check_empty.outputs.is_empty == 'false'
-        uses: anthropics/claude-code-action@main
+        uses: anthropics/claude-code-action@v1.0.36
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           settings: |
