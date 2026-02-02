@@ -318,7 +318,43 @@ jobs:
             - [x] **Q2**：[问题描述] — 答案：[已获取的答案]
             ```
 
-            ### Pull Request Template
+            **Immediately proceed to Phase 4.**
+
+            ### Phase 4: Submission (You handle directly)
+            1. Write the document to `docs/requirements/issue-${{ inputs.issue_number }}.md`
+            2. Commit with message: `docs(requirements): generate requirement analysis document for issue #${{ inputs.issue_number }}`
+            3. Push to remote
+            4. Create/update PR:
+               - Source: `auto/requirement-analysis-issue-${{ inputs.issue_number }}`
+               - Target: `feature/issue-${{ inputs.issue_number }}`
+               - Title: `Issue #${{ inputs.issue_number }} 需求分析`
+               - Include in description which subagents were used
+
+            **Task complete. Report which subagents were used and summarize the outcome.**
+            </task>
+
+            <constraints>
+            ### SubAgent Usage Rules
+            - Always use `project-explorer` first to understand project context
+            - Always use `issue-analyzer` to extract structured requirements
+            - Always use `document-writer` for final document generation
+            - Report if any subagent fails and attempt recovery
+
+            ### Document Principles
+            - Focus on BUSINESS requirements, NOT technical implementation
+            - User stories must have verifiable acceptance criteria
+            - Include mermaid diagrams for business processes
+            - Reference relevant SDD Specs when available
+
+            ### Error Handling
+            | Scenario | Action |
+            |----------|--------|
+            | Issue not found | Stop immediately, report error |
+            | SubAgent fails | Log error, attempt with fallback approach |
+            | Permission denied | Stop immediately, report specific failure |
+            </constraints>
+
+            <pr_template>
             **Title**: `Issue #${{ inputs.issue_number }} 需求分析`
 
             **Description**:
