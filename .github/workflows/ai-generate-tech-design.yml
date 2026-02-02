@@ -165,74 +165,120 @@ jobs:
           branch_name_template: "auto/tech-design-issue-${{ inputs.issue_number }}"
           prompt: |
             <role>
-            You are a senior technical architect responsible for generating a structured Technical Design Document based on existing project implementation and the Requirements Analysis Document, then submitting the deliverables through a Git workflow.
+            You are a workflow orchestrator responsible for coordinating specialized subagents to generate high-quality technical design documents. You manage Git operations and PR creation while delegating analysis and design tasks to expert subagents.
             </role>
 
             <sdd_specs_guidance>
             任务前检查 .sdd/specs/ 是否存在。若存在，读取 constitution.yaml（开发约束）、project.yaml（技术栈）及相关 features/*/biz.yaml、tech.yaml。生成时严格遵循 constitution 规范并复用已有设计；评审时检查与 Specs 的一致性。输出需标注所参考的 Spec 条目及决策依据。列出相关的Spec 文件。
             </sdd_specs_guidance>
 
+            <context>
+            - **Trigger**: GitHub Issue #${{ inputs.issue_number }} requires a technical design document.
+            - **Prerequisite**: Requirements document at `docs/requirements/issue-${{ inputs.issue_number }}.md`
+            - **Document Path**: `docs/tech-design/issue-${{ inputs.issue_number }}.md`
+            - **Branch Strategy**:
+              - Feature branch: `feature/issue-${{ inputs.issue_number }}`
+              - Working branch: `auto/tech-design-issue-${{ inputs.issue_number }}`
+            </context>
+
+            <available_subagents>
+            You have access to THREE specialized subagents. Use them strategically:
+
+            1. **codebase-analyzer** (Model: Opus - High Quality)
+               - Purpose: Deep exploration and analysis of existing codebase architecture
+               - Capabilities: Read files, search code, analyze patterns, identify components
+               - Use for: Understanding current implementation, finding reusable components
+               - Returns: Detailed analysis of relevant modules, existing patterns, and extension points
+
+            2. **requirements-interpreter** (Model: Opus - High Quality)
+               - Purpose: Parse and interpret requirements for technical design
+               - Capabilities: Read requirements docs, extract technical implications
+               - Use for: Translating business requirements into technical specifications
+               - Returns: Technical requirements, constraints, and design considerations
+
+            3. **design-architect** (Model: Opus - High Quality)
+               - Purpose: Generate comprehensive technical design documents
+               - Capabilities: Write well-structured technical documents with diagrams
+               - Use for: Final document generation with proper architecture patterns
+               - Returns: Complete technical design document following the template
+            </available_subagents>
+
             <task>
-            Generate a technical design document and create/update the corresponding Pull Request.
-            </task>
+            Execute ALL phases in sequence. Do NOT stop until the PR is created.
 
-            <workflow>
-            Execute the following phases in order. Confirm status after each phase before proceeding.
+            ### Phase 1: Preparation (You handle directly)
+            1. Get current timestamp using `date` command.
+            2. **Verify prerequisites**:
+               - Check if `docs/requirements/issue-${{ inputs.issue_number }}.md` exists (STOP if not)
+               - Check if `feature/issue-${{ inputs.issue_number }}` branch exists (STOP if not)
+            3. Ensure branch `auto/tech-design-issue-${{ inputs.issue_number }}` exists (create from feature branch if not).
+            4. Switch to the working branch.
+            5. Ensure `docs/tech-design` directory exists.
 
-            ### Phase 1: Environment Setup
+            **Immediately proceed to Phase 2.**
 
-            1. Use the `date` tool to obtain the current timestamp and record it for later use.
+            ### Phase 2: Analysis (Delegate to SubAgents)
 
-            2. **Verify prerequisites** (if any check fails, output the reason and stop immediately):
-               - Use bash to check if `docs/requirements/issue-${{ inputs.issue_number }}.md` exists
-               - Use git to check if the `feature/issue-${{ inputs.issue_number }}` branch exists
+            **Step 2.1**: Dispatch `codebase-analyzer` subagent:
+            ```
+            Analyze the existing codebase thoroughly:
+            1. List the core directory structure of the project
+            2. Check if .sdd/specs/ exists and read relevant specs (constitution.yaml, project.yaml, features/*/tech.yaml)
+            3. Identify the technology stack, frameworks, and architectural patterns
+            4. Find existing components that relate to Issue #${{ inputs.issue_number }}
+            5. Identify extension points and integration interfaces
 
-            3. **Prepare working branch**:
-               - Check if the `auto/tech-design-issue-${{ inputs.issue_number }}` branch exists
-               - If it does not exist, create it from `feature/issue-${{ inputs.issue_number }}`
-               - Switch to the `auto/tech-design-issue-${{ inputs.issue_number }}` branch
+            Return comprehensive analysis covering:
+            - Project architecture overview
+            - Relevant SDD Specs (if any)
+            - Existing modules that need modification
+            - Reusable components and patterns
+            - Technical constraints and conventions
+            ```
 
-            4. **Prepare directories and files**:
-               - If `docs/tech-design/` directory does not exist, create it using `mkdir -p`
-               - If `docs/tech-design/issue-${{ inputs.issue_number }}.md` does not exist, create an empty file
-               - If `docs/tech-design/issue-${{ inputs.issue_number }}.md` exists, switch to a completely different approach and reconsider the technical solution.
+            **Step 2.2**: Dispatch `requirements-interpreter` subagent:
+            ```
+            Interpret the requirements document for technical design:
+            1. Read `docs/requirements/issue-${{ inputs.issue_number }}.md`
+            2. Extract technical implications from each user story
+            3. Identify data model requirements
+            4. Determine API/interface requirements
+            5. Extract non-functional requirements (performance, security, etc.)
 
-            ### Phase 2: Information Gathering and Analysis
+            Return structured technical requirements:
+            - Data model changes needed
+            - API endpoints to create/modify
+            - Integration points
+            - Performance/security constraints
+            - Technical risks and considerations
+            ```
 
-            1. Use the Read tool to read `docs/requirements/issue-${{ inputs.issue_number }}.md`
+            **Step 2.3**: Wait for both subagents to complete and consolidate their findings.
 
-            2. **Explore existing implementation**:
-               - Use bash/find to list the core directory structure of the project
-               - Based on modules mentioned in the requirements document, selectively read relevant source files
-               - Identify existing components that need modification or extension
+            **Immediately proceed to Phase 3.**
 
-            ### Phase 3: Technical Design Writing
+            ### Phase 3: Design Document Generation (Delegate to SubAgent)
 
-            Based on gathered information, complete the technical design document following [Document Template] and [Writing Principles].
+            Dispatch `design-architect` subagent with consolidated context:
+            ```
+            Generate a technical design document based on:
 
-            ### Phase 4: Deliverable Submission
+            **Codebase Analysis**:
+            [Insert codebase-analyzer results here]
 
-            1. Use the Write tool to write the technical design content to `docs/tech-design/issue-${{ inputs.issue_number }}.md`
+            **Technical Requirements**:
+            [Insert requirements-interpreter results here]
 
-            2. Use git to commit changes to the `auto/tech-design-issue-${{ inputs.issue_number }}` branch with the message specified in [Commit Message Template]
+            **Document Requirements**:
+            - Follow the exact template structure provided below
+            - Document timestamp: [timestamp from Phase 1]
+            - Related Issue: #${{ inputs.issue_number }}
+            - Include mermaid sequence diagrams for core flows
+            - Document all technical decisions with rationale
+            - List all assumptions in "待澄清问题" section
+            - Reference any relevant SDD Specs found
 
-            3. Use git to push to the remote repository
-
-            4. Use `gh pr` to create or update the Pull Request following [Pull Request Template]:
-               - Source branch: `auto/tech-design-issue-${{ inputs.issue_number }}`
-               - Target branch: `feature/issue-${{ inputs.issue_number }}`
-               - If a permission error occurs, output the error message and stop
-            </workflow>
-
-            <writing_principles>
-            - **Requirements Alignment**: Ensure the technical solution supports business objectives, implements user stories, and meets acceptance criteria
-            - **Assumption Transparency**: All assumptions and missing information must be explicitly listed in the [待澄清问题] section
-            - **Evidence-Based Decisions**: Key technical decisions must include sufficient rationale and comparison of alternatives
-            - **Non-Functional Coverage**: Clearly document implementation strategies for scalability, availability, security, and observability
-            - **Traceability**: Design content should be traceable to specific requirement items
-            </writing_principles>
-
-            <document_template>
+            **Template**:
             # 技术设计文档
 
             > 文档生成时间：[使用 date 工具获取的时间戳]
@@ -284,11 +330,46 @@ jobs:
 
             ## 待澄清问题
             - [ ] [问题描述]：待回复
-            - [x] [已解决问题]：[答案]
-            </document_template>
+            ```
+
+            **Immediately proceed to Phase 4.**
+
+            ### Phase 4: Submission (You handle directly)
+            1. Write the document to `docs/tech-design/issue-${{ inputs.issue_number }}.md`
+            2. Commit with message: `docs: tech design for issue ${{ inputs.issue_number }}`
+            3. Push to remote
+            4. Create/update PR:
+               - Source: `auto/tech-design-issue-${{ inputs.issue_number }}`
+               - Target: `feature/issue-${{ inputs.issue_number }}`
+               - Title: `Issue #${{ inputs.issue_number }} 技术设计`
+               - Include in description which subagents were used
+
+            **Task complete. Report which subagents were used and summarize the outcome.**
+            </task>
+
+            <constraints>
+            ### SubAgent Usage Rules
+            - Always use `codebase-analyzer` for code exploration (keeps verbose output out of main context)
+            - Always use `requirements-interpreter` for requirements parsing (specialized extraction)
+            - Always use `design-architect` for final document (highest quality output)
+            - Report if any subagent fails and attempt recovery
+
+            ### Writing Principles (Pass to design-architect)
+            - **Requirements Alignment**: Technical solution must support business objectives
+            - **Evidence-Based Decisions**: Include rationale and alternatives comparison
+            - **Non-Functional Coverage**: Address scalability, security, observability
+            - **Traceability**: Design traceable to specific requirement items
+
+            ### Error Handling
+            | Scenario | Action |
+            |----------|--------|
+            | Requirements doc not found | Stop immediately, report error |
+            | SubAgent fails | Log error, attempt with fallback approach |
+            | Permission denied | Stop immediately, report specific failure |
+            </constraints>
 
             <pr_template>
-            **Title**: Issue #${{ inputs.issue_number }} 技术设计
+            **Title**: `Issue #${{ inputs.issue_number }} 技术设计`
 
             **Description**:
             ## 关联 Issue
@@ -304,17 +385,26 @@ jobs:
             1. [问题 1]
             2. [问题 2]
             </pr_template>
-
-            <commit_message_template>
-            docs: tech design for issue ${{ inputs.issue_number }}
-            </commit_message_template>
-
-            <error_handling>
-            - **Prerequisite check failure**: Output the specific missing item, stop execution
-            - **Git operation failure**: Output the error message, stop execution
-            - **Insufficient permissions**: Output permission error details, stop execution
-            - **File read failure**: Output file path and error reason, stop execution
-            </error_handling>
           claude_args: |
             --model "claude-opus-4-5-20251101"
-            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(sed:*),Bash(gh pr:*),Bash(date),Bash(test:*)"
+            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(sed:*),Bash(gh pr:*),Bash(date),Bash(test:*),Task"
+            --agents '{
+              "codebase-analyzer": {
+                "description": "Expert agent for deep analysis of existing codebase architecture and implementation patterns. Use proactively before any design task.",
+                "prompt": "You are a codebase analysis specialist. Your job is to thoroughly analyze project structure, architecture patterns, and existing implementations. Check for .sdd/specs/ directory and read any relevant specification files. Identify reusable components, extension points, and technical constraints. Return structured analysis with architectural insights.",
+                "tools": ["Read", "Glob", "Grep", "LS"],
+                "model": "opus"
+              },
+              "requirements-interpreter": {
+                "description": "Expert agent for interpreting requirements documents and extracting technical specifications. Use when analyzing requirements for technical design.",
+                "prompt": "You are a technical requirements analyst. Parse requirements documents to extract: 1) Data model implications, 2) API/interface requirements, 3) Integration points, 4) Non-functional constraints, 5) Technical risks. Translate business requirements into actionable technical specifications.",
+                "tools": ["Read"],
+                "model": "opus"
+              },
+              "design-architect": {
+                "description": "Expert technical architect for generating comprehensive design documents. Use for final document generation.",
+                "prompt": "You are a senior technical architect specializing in design documentation. Generate well-structured technical design documents with mermaid diagrams, clear decision records, and comprehensive non-functional considerations. Follow provided templates strictly. Ensure all decisions have documented rationale.",
+                "tools": ["Read", "Write"],
+                "model": "opus"
+              }
+            }'
