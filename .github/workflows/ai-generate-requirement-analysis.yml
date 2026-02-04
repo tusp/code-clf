@@ -171,13 +171,13 @@ jobs:
 
             <workflow>
             - Preparation
-              - owner: preparer
+              - subagent: preparer
               - step description: Ensure the related branch exists, switch to the working branch, and ensure the working directory exists.
             - Requirement Analysis
-              - owner: issue-analyzer
+              - subagent: issue-analyzer
               - step description: Retrieve and validate the Issue content via `gh issue view`, study the README and relevant code to understand the project context and architecture, then derive core requirement points and produce a structured requirement analysis document—flagging any ambiguities in a dedicated clarification section.
             - Deliverable Submission
-              - owner: submitter
+              - subagent: submitter
               - step description: Commit and push the changes to the working branch, and create a pull request to the feature branch.
             </workflow>
           claude_args: |
