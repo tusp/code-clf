@@ -310,6 +310,11 @@ jobs:
             1. Write the document to `docs/tasks/issue-${{ inputs.issue_number }}.md`
             2. Commit with message: `docs(tasks): generate task breakdown document for issue #${{ inputs.issue_number }}`
             3. Push to remote
+            4. Create/update PR:
+               - Source: `auto/tasks-issue-${{ inputs.issue_number }}`
+               - Target: `feature/issue-${{ inputs.issue_number }}`
+               - Title: `Issue #${{ inputs.issue_number }} 任务拆分`
+               - Include in description which subagents were used
 
             **Task complete. Report which subagents were used and summarize the outcome.**
             </task>
@@ -334,9 +339,27 @@ jobs:
             | SubAgent fails | Log error, attempt with fallback approach |
             | Permission denied | Stop immediately, report specific failure |
             </constraints>
+
+            <pr_template>
+            **Title**: `Issue #${{ inputs.issue_number }} 任务拆分`
+
+            **Description**:
+            ## 关联 Issue
+            closes #${{ inputs.issue_number }}
+
+            ## 任务总结
+            [简述本次任务拆分的核心内容和主要结论]
+
+            ## 文档变更
+            - 新增/更新：`docs/tasks/issue-${{ inputs.issue_number }}.md`
+
+            ## 待澄清问题
+            1. [问题 1]
+            2. [问题 2]
+            </pr_template>
           claude_args: |
             --model "claude-opus-4-5-20251101"
-            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(sed:*),Bash(date),Bash(test:*),Task"
+            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(sed:*),Bash(gh pr:*),Bash(date),Bash(test:*),Task"
             --agents '{
               "design-reader": {
                 "description": "Expert agent for deep analysis of technical design documents. Use to understand implementation components and dependencies.",
@@ -357,21 +380,3 @@ jobs:
                 "model": "opus"
               }
             }'
-
-      - name: Create or Update Pull Request
-        uses: ./.github/actions/create-or-update-pr
-        with:
-          pr_title: "Issue #${{ inputs.issue_number }} 任务拆分"
-          pr_body: |
-            ## 关联 Issue
-            closes #${{ inputs.issue_number }}
-
-            ## 任务总结
-            AI 自动生成的任务拆分文档，请查看文件变更。
-
-            ## 文档变更
-            - `docs/tasks/issue-${{ inputs.issue_number }}.md`
-          source_branch: "auto/tasks-issue-${{ inputs.issue_number }}"
-          target_branch: "feature/issue-${{ inputs.issue_number }}"
-          repository: ${{ inputs.repository }}
-          github_token: ${{ secrets.CALLER_GITHUB_TOKEN }}
