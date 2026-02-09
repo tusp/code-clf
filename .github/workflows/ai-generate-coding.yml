@@ -308,11 +308,6 @@ jobs:
             ### Phase 5: Submission (You handle directly)
             1. Commit all changes with message: `feat: coding implementation for issue #${{ inputs.issue_number }}`
             2. Push to remote
-            3. Create/update PR:
-               - Source: `auto/coding-issue-${{ inputs.issue_number }}`
-               - Target: `feature/issue-${{ inputs.issue_number }}`
-               - Title: `Issue #${{ inputs.issue_number }} 编码实现`
-               - Include in description which subagents were used and summary of changes
 
             **Task complete. Report which subagents were used and summarize the outcome.**
             </task>
@@ -338,24 +333,9 @@ jobs:
             | Code review fails | Re-dispatch implementer with feedback |
             | Permission denied | Stop immediately, report specific failure |
             </constraints>
-
-            <pr_template>
-            **Title**: `Issue #${{ inputs.issue_number }} 编码实现`
-
-            **Description**:
-            ## 关联 Issue
-            closes #${{ inputs.issue_number }}
-
-            ## 任务总结
-            [简述本次编码的核心内容和主要结论]
-
-            ## 待澄清问题
-            1. [问题 1]
-            2. [问题 2]
-            </pr_template>
           claude_args: |
             --model "claude-opus-4-5-20251101"
-            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(mkdir:*),Bash(gh pr:*),Bash(gh issue:*),Bash(npm:*),Bash(yarn:*),Bash(pnpm:*),Bash(pip:*),Bash(pytest:*),Bash(go:*),Bash(cargo:*),Bash(powershell:*),Bash(make:*),Bash(npx:*),Bash(./*),Bash(bash:*),Bash(python:*),Bash(node:*),Bash(date),Bash(test:*),Bash(sed:*),Bash(uv:*),Task"
+            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(mkdir:*),Bash(gh issue:*),Bash(npm:*),Bash(yarn:*),Bash(pnpm:*),Bash(pip:*),Bash(pytest:*),Bash(go:*),Bash(cargo:*),Bash(powershell:*),Bash(make:*),Bash(npx:*),Bash(./*),Bash(bash:*),Bash(python:*),Bash(node:*),Bash(date),Bash(test:*),Bash(sed:*),Bash(uv:*),Task"
             --agents '{
               "task-analyzer": {
                 "description": "Expert agent for parsing task documents and technical designs. Use to understand implementation requirements before coding.",
@@ -376,3 +356,18 @@ jobs:
                 "model": "opus"
               }
             }'
+
+      - name: Create or Update Pull Request
+        uses: ./.github/actions/create-or-update-pr
+        with:
+          pr_title: "Issue #${{ inputs.issue_number }} 编码实现"
+          pr_body: |
+            ## 关联 Issue
+            closes #${{ inputs.issue_number }}
+
+            ## 任务总结
+            AI 自动生成的编码实现，请查看文件变更。
+          source_branch: "auto/coding-issue-${{ inputs.issue_number }}"
+          target_branch: "feature/issue-${{ inputs.issue_number }}"
+          repository: ${{ inputs.repository }}
+          github_token: ${{ secrets.CALLER_GITHUB_TOKEN }}

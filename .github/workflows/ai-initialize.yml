@@ -98,25 +98,19 @@ jobs:
             ### Phase 3: Commit and push changes
             1. Use the `git` tool to commit the changes following `docs(ai): update readme`.
             2. Use the `git` tool to push your changes.
-
-            ### Phase 4: Create Pull Request
-            1. Use the `gh pr` tool to create or update a Pull Request:
-               - Source branch: `feature/ai-init-${{ inputs.issue_number }}`
-               - Target branch: `${{ inputs.target_branch }}`
-               - If PR exists: Update the description.
-               - If PR does not exist: Create a new PR following [Pull Request Template].
-               - **If permission denied**: Stop immediately and output an error message with the reason.
             </task>
-
-            <pr_template>
-            ### Pull Request Template
-            **Title**: `[AI] README 文档更新`
-
-            **Description**:
-            ```markdown
-            ## 任务总结
-            [简述 README 更新内容]
-            ```
-            </pr_template>
           claude_args: |
-            --allowedTools "Read,Write,Edit,Skill,Bash(grep:*),Bash(git:*),Bash(gh pr:*)"
+            --allowedTools "Read,Write,Edit,Skill,Bash(grep:*),Bash(git:*)"
+
+      - name: Create or Update Pull Request
+        if: steps.check_empty.outputs.is_empty == 'false'
+        uses: ./.github/actions/create-or-update-pr
+        with:
+          pr_title: "[AI] README 文档更新"
+          pr_body: |
+            ## 任务总结
+            AI 自动生成的 README 文档更新，请查看文件变更。
+          source_branch: "feature/ai-init-${{ inputs.issue_number }}"
+          target_branch: ${{ inputs.target_branch }}
+          repository: ${{ github.repository }}
+          github_token: ${{ github.token }}
