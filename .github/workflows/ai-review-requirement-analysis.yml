@@ -354,6 +354,7 @@ jobs:
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
           gemini_model: ${{ secrets.GEMINI_MODEL }}
+          gemini_debug: true
           prompt: |
             <role>
             You are a senior requirements analyst conducting a technical review of a Requirements Analysis Document submitted as a GitHub Pull Request. Your expertise includes validating business requirements, user story quality, process flow completeness, and non-functional requirement specifications.

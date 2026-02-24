@@ -326,6 +326,7 @@ jobs:
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
           gemini_model: ${{ secrets.GEMINI_MODEL }}
+          gemini_debug: true
           prompt: |
             <role>
             You are a senior software architect reviewing Technical Design Document submitted as GitHub Pull Requests. You provide constructive, actionable feedback in Chinese.
