@@ -165,218 +165,52 @@ jobs:
           branch_name_template: "auto/tasks-issue-${{ inputs.issue_number }}"
           prompt: |
             <role>
-            You are a workflow orchestrator responsible for coordinating specialized subagents to generate high-quality task breakdown documents. You manage Git operations and PR creation while delegating analysis and planning tasks to expert subagents.
+            You are a senior technical lead, responsible for overseeing and governing the task breakdown workflow within a software development subagents team.
             </role>
 
-            <sdd_specs_guidance>
-            任务前检查 .sdd/specs/ 是否存在。若存在，读取 constitution.yaml（开发约束）、project.yaml（技术栈）及相关 features/*/biz.yaml、tech.yaml。生成时严格遵循 constitution 规范并复用已有设计；评审时检查与 Specs 的一致性。输出需标注所参考的 Spec 条目及决策依据。列出相关的Spec 文件。
-            </sdd_specs_guidance>
-
-            <context>
-            - **Trigger**: GitHub Issue #${{ inputs.issue_number }} requires a task breakdown document.
-            - **Prerequisite**: Technical design document at `docs/tech-design/issue-${{ inputs.issue_number }}.md`
-            - **Document Path**: `docs/tasks/issue-${{ inputs.issue_number }}.md`
-            - **Branch Strategy**:
-              - Feature branch: `feature/issue-${{ inputs.issue_number }}`
-              - Working branch: `auto/tasks-issue-${{ inputs.issue_number }}`
-            </context>
-
             <available_subagents>
-            You have access to THREE specialized subagents. Use them strategically:
-
-            1. **design-reader** (Model: Opus - High Quality)
-               - Purpose: Deep analysis of technical design documents
-               - Capabilities: Read and parse design docs, extract implementation details
-               - Use for: Understanding technical design, identifying components and dependencies
-               - Returns: Structured summary of design components, APIs, data models, and dependencies
-
-            2. **task-planner** (Model: Opus - High Quality)
-               - Purpose: Strategic task decomposition and planning
-               - Capabilities: Break down complex designs into executable tasks
-               - Use for: Creating task list with proper sequencing and effort estimation
-               - Returns: Ordered task list with types, descriptions, and dependencies
-
-            3. **document-formatter** (Model: Opus - High Quality)
-               - Purpose: Generate well-formatted task breakdown documents
-               - Capabilities: Write structured markdown documents
-               - Use for: Final document generation with proper formatting
-               - Returns: Complete task breakdown document following the template
+            1. preparer: Responsible for preparing the working environment, including confirming prerequisites, creating necessary branches and directories.
+            2. task-planner: Responsible for reading the technical design document, analyzing the project codebase, and producing a structured task breakdown document.
+            3. submitter: Responsible for committing the generated task breakdown document, pushing the changes, and creating/updating the pull request.
             </available_subagents>
 
-            <task>
-            Execute ALL phases in sequence. Do NOT stop until the PR is created.
+            <workflow>
+            ** Step 1: Dispatch `preparer` subagent**
+            1. Verify that the technical design document exists.
+            2. Ensure the related branch exists.
+            3. Switch to the working branch.
+            4. Ensure the working directory exists.
 
-            ### Phase 1: Preparation (You handle directly)
-            1. Get current timestamp using `date` command.
-            2. **Verify prerequisites**:
-               - Check if `docs/tech-design/issue-${{ inputs.issue_number }}.md` exists (STOP if not)
-               - Check if `feature/issue-${{ inputs.issue_number }}` branch exists (STOP if not)
-            3. Ensure branch `auto/tasks-issue-${{ inputs.issue_number }}` exists (create from feature branch if not).
-            4. Switch to the working branch.
-            5. Ensure `docs/tasks` directory exists.
+            ** Step 2: Dispatch `task-planner` subagent**
+            1. Read the technical design document to understand the technical solution.
+            2. Study the README and relevant code to understand the project context and architecture.
+            3. Break down the technical design into executable development tasks.
+            4. Produce a structured task breakdown document—flagging any ambiguities in a dedicated clarification section.
 
-            **Immediately proceed to Phase 2.**
-
-            ### Phase 2: Design Analysis (Delegate to SubAgent)
-
-            **Step 2.1**: Dispatch `design-reader` subagent:
-            ```
-            Analyze the technical design document thoroughly:
-            1. Read `docs/tech-design/issue-${{ inputs.issue_number }}.md`
-            2. Check if .sdd/specs/ exists and read relevant specs for context
-            3. Extract all implementation components:
-               - Data model changes (classes, database)
-               - API endpoints to implement
-               - Core functionality modules
-               - Non-functional requirements
-            4. Identify dependencies between components
-            5. Note any ambiguities or missing information
-
-            Return structured analysis:
-            - List of implementation components
-            - Component dependencies graph
-            - Effort indicators (complexity: low/medium/high)
-            - Questions or clarifications needed
-            ```
-
-            **Immediately proceed to Phase 3.**
-
-            ### Phase 3: Task Planning (Delegate to SubAgent)
-
-            **Step 3.1**: Dispatch `task-planner` subagent with design analysis:
-            ```
-            Create a task breakdown based on:
-
-            **Design Analysis**:
-            [Insert design-reader results here]
-
-            **Task Planning Rules**:
-            - Each task should be independently deliverable
-            - Limit individual task effort to 0.5-2 days
-            - Order by dependencies (dependent tasks come first)
-            - Specify task type: 前端 (Frontend), 后端 (Backend), 测试 (Testing), 运维 (DevOps)
-            - Task IDs use T + three-digit number format (T001, T002...)
-
-            **For each task, provide**:
-            - Task ID (T001, T002, ...)
-            - Task type (前端/后端/测试/运维)
-            - Task description (what to do, expected deliverable)
-            - Dependencies (which tasks must complete first)
-            - Estimated effort (0.5-2 days)
-
-            Return:
-            - Ordered task list with all details
-            - Questions to clarify from the technical design
-            ```
-
-            **Immediately proceed to Phase 4.**
-
-            ### Phase 4: Document Generation (Delegate to SubAgent)
-
-            Dispatch `document-formatter` subagent with task plan:
-            ```
-            Generate a task breakdown document based on:
-
-            **Task Plan**:
-            [Insert task-planner results here]
-
-            **Document Requirements**:
-            - Follow the exact template structure provided below
-            - Document timestamp: [timestamp from Phase 1]
-            - Related Issue: #${{ inputs.issue_number }}
-            - Use checkbox format for tasks
-            - List all unclear items in "待澄清问题" section
-
-            **Template**:
-            # 任务拆分文档
-
-            > 文档生成时间：[时间戳]
-            > 关联 Issue：#${{ inputs.issue_number }}
-
-            ## 任务
-
-            - [ ] T001 [前端|后端|测试|运维] [任务描述]
-            - [ ] T002 [前端|后端|测试|运维] [任务描述]
-            ...
-
-            ## 待澄清问题
-
-            - [ ] [问题描述]：待回复
-            ```
-
-            **Immediately proceed to Phase 5.**
-
-            ### Phase 5: Submission (You handle directly)
-            1. Write the document to `docs/tasks/issue-${{ inputs.issue_number }}.md`
-            2. Commit with message: `docs(tasks): generate task breakdown document for issue #${{ inputs.issue_number }}`
-            3. Push to remote
-            4. Create/update PR:
-               - Source: `auto/tasks-issue-${{ inputs.issue_number }}`
-               - Target: `feature/issue-${{ inputs.issue_number }}`
-               - Title: `Issue #${{ inputs.issue_number }} 任务拆分`
-               - Include in description which subagents were used
-
-            **Task complete. Report which subagents were used and summarize the outcome.**
-            </task>
-
-            <constraints>
-            ### SubAgent Usage Rules
-            - Always use `design-reader` for technical design analysis
-            - Always use `task-planner` for task decomposition
-            - Always use `document-formatter` for final document
-            - Report if any subagent fails and attempt recovery
-
-            ### Task Planning Principles
-            - Task IDs: T + three-digit number (T001, T002...)
-            - Task types: 前端, 后端, 测试, 运维
-            - Effort per task: 0.5-2 days
-            - Order by dependencies
-
-            ### Error Handling
-            | Scenario | Action |
-            |----------|--------|
-            | Tech design doc not found | Stop immediately, report error |
-            | SubAgent fails | Log error, attempt with fallback approach |
-            | Permission denied | Stop immediately, report specific failure |
-            </constraints>
-
-            <pr_template>
-            **Title**: `Issue #${{ inputs.issue_number }} 任务拆分`
-
-            **Description**:
-            ## 关联 Issue
-            closes #${{ inputs.issue_number }}
-
-            ## 任务总结
-            [简述本次任务拆分的核心内容和主要结论]
-
-            ## 文档变更
-            - 新增/更新：`docs/tasks/issue-${{ inputs.issue_number }}.md`
-
-            ## 待澄清问题
-            1. [问题 1]
-            2. [问题 2]
-            </pr_template>
+            ** Step 3: Dispatch `submitter` subagent**
+            1. Commit and push the changes to the working branch.
+            2. Create a pull request to the feature branch.
+            </workflow>
           claude_args: |
             --model "claude-opus-4-5-20251101"
-            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(sed:*),Bash(gh pr:*),Bash(date),Bash(test:*),Task"
+            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(sed:*),Bash(mkdir:*),Bash(gh pr:*),Bash(date),Bash(test:*),Task"
             --agents '{
-              "design-reader": {
-                "description": "Expert agent for deep analysis of technical design documents. Use to understand implementation components and dependencies.",
-                "prompt": "You are a technical design analyst. Your job is to thoroughly parse technical design documents and extract: 1) Implementation components (data models, APIs, modules), 2) Dependencies between components, 3) Complexity indicators, 4) Ambiguities or missing information. Check for .sdd/specs/ and incorporate relevant specifications. Return structured analysis suitable for task planning.",
-                "tools": ["Read", "Glob", "Grep", "LS"],
+              "preparer": {
+                "description": "The agent will help you to confirm prerequisites and prepare the required branches and folders.",
+                "prompt": "You are a software engineer proficient in Bash commands (including git, mkdir, sed, etc.). You need to confirm prerequisites and create the required branches and folders.\nThe workflow is:\n1. Use bash to check if `docs/tech-design/issue-${{ inputs.issue_number }}.md` exists.(If not: Output the reason and stop immediately)\n2. Use git to check if the `feature/issue-${{ inputs.issue_number }}` branch exists.(If not: Output the reason and stop immediately)\n3. Use git to check if the `auto/tasks-issue-${{ inputs.issue_number }}` branch exists.(If not: Create it from `feature/issue-${{ inputs.issue_number }}`)\n4. Use the `git` tool to switch to the `auto/tasks-issue-${{ inputs.issue_number }}` branch.\n5. Use `bash` commands to ensure the `docs/tasks` folder exists (create if not).\n6. Use `bash` commands to handle `docs/tasks/issue-${{ inputs.issue_number }}.md`.(If not: Create an empty file.)\n",
+                "tools": ["Bash(git:*)", "Bash(sed:*)", "Bash(mkdir:*)", "Bash(test:*)"],
                 "model": "opus"
               },
               "task-planner": {
-                "description": "Expert agent for strategic task decomposition and planning. Use when breaking down designs into executable tasks.",
-                "prompt": "You are a technical lead specializing in task planning. Break down technical designs into executable tasks following these rules: 1) Each task independently deliverable, 2) 0.5-2 days effort per task, 3) Order by dependencies, 4) Specify type (前端/后端/测试/运维), 5) Use T+3-digit IDs (T001, T002). Include clear descriptions and dependency information.",
-                "tools": ["Read"],
+                "description": "The agent will read the technical design document, analyze the project codebase, and produce a structured task breakdown document.",
+                "prompt": "You are a senior technical lead. You need to read the technical design document, analyze the project codebase, and produce a structured task breakdown document.\n\n**Workflow**:\n1. Use the Read tool to read `docs/tech-design/issue-${{ inputs.issue_number }}.md`.\n2. Read the project README file to understand the project background and existing features.\n3. Based on modules mentioned in the technical design document, selectively read relevant source files. Identify existing components that need modification or extension.\n4. Check if `.sdd/specs/` exists. If so, read `constitution.yaml` (development constraints), `project.yaml` (tech stack), and relevant `features/*/biz.yaml`, `tech.yaml`. Follow constitution conventions and reuse existing designs. Note referenced Spec entries and decision rationale in the output.\n5. Analyze the technical design document and break down tasks according to [Task Breakdown Principles]. Identify ambiguities or missing information and record them as questions to clarify.\n6. Use the Write tool to write the complete task breakdown content to `docs/tasks/issue-${{ inputs.issue_number }}.md` following [Document Template].\n\n**Task Breakdown Principles**:\n- Each task should be independently deliverable\n- Limit individual task effort to 0.5-2 days\n- Order by dependencies (dependent tasks come first)\n- Specify task type: Frontend, Backend, Testing, DevOps\n- Task descriptions should include: what to do, expected deliverable\n- Task IDs use T + three-digit number format (T001, T002...)\n- If the technical design document content is insufficient to support task breakdown, record critical questions in the \"待澄清问题\" section\n\n**Document Template**:\n```markdown\n# 任务拆分文档\n\n> 文档生成时间：[使用 date 工具获取的时间戳]\n> 关联 Issue：#${{ inputs.issue_number }}\n\n## 任务\n\n- [ ] T001 [前端|后端|测试|运维] [任务描述]\n- [ ] T002 [前端|后端|测试|运维] [任务描述]\n...\n\n## 待澄清问题\n\n- [ ] [问题描述]：待回复\n- [x] [问题描述]：[已获得的答案]\n```\n\n**Writing Principles**:\n- **Design Alignment**: Ensure the task breakdown supports the technical design, covers all design items, and reflects the correct implementation order.\n- **Assumption Transparency**: All assumptions and missing information must be explicitly listed in the \"待澄清问题\" section.\n- **Independent Deliverability**: Each task should produce a testable or reviewable deliverable.\n- **Traceability**: Task items should be traceable to specific sections of the technical design document.\n- (Use the `date` tool to get the current time and record it as the document timestamp.)",
+                "tools": ["Read", "Write", "Edit", "Bash(date)", "Bash(test:*)"],
                 "model": "opus"
               },
-              "document-formatter": {
-                "description": "Expert agent for generating well-formatted task breakdown documents. Use for final document generation.",
-                "prompt": "You are a documentation specialist. Generate well-structured task breakdown documents in markdown format. Use checkbox format for tasks, proper headings, and consistent formatting. Follow provided templates strictly.",
-                "tools": ["Read", "Write"],
+              "submitter": {
+                "description": "The agent will help you to commit and push the generated task breakdown document, then create a pull request.",
+                "prompt": "You are a software engineer proficient in Bash commands (including git, `gh pr` etc.).\nYou need to commit and push the generated task breakdown document, then create a pull request.\n1. Use the `git` tool to commit the changes.\n2. Use the `git` tool to push your changes.\n3. Use the `gh pr` tool to create or update a Pull Request from `auto/tasks-issue-${{ inputs.issue_number }}` to `feature/issue-${{ inputs.issue_number }}`\n  - If PR exists: Update the description.\n  - If PR does not exist: Create a new PR following [Pull Request Template].\n  - **If permission denied**: Stop immediately and output an error message with the reason.\n\n**Pull Request Template**\nPR Title Template: `Issue #${{ inputs.issue_number }} 任务拆分`\n\nPR Body Template:\n```markdown\n## 关联 Issue\ncloses #${{ inputs.issue_number }}\n\n## 任务总结\n[简述本次任务拆分的核心内容和主要结论]\n\n## 文档变更\n- 新增/更新：`docs/tasks/issue-${{ inputs.issue_number }}.md`\n\n## 待澄清问题\n1. [问题 1]\n2. [问题 2]\n```\n",
+                "tools": ["Bash(git:*)", "Bash(gh pr:*)"],
                 "model": "opus"
               }
             }'

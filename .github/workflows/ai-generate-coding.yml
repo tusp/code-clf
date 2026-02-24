@@ -166,213 +166,52 @@ jobs:
           branch_name_template: "auto/coding-issue-${{ inputs.issue_number }}"
           prompt: |
             <role>
-            You are a workflow orchestrator responsible for coordinating specialized subagents to implement coding tasks. You manage Git operations, PR creation, and task tracking while delegating analysis and implementation work to expert subagents.
+            You are a senior full-stack engineering lead responsible for overseeing and governing the coding implementation workflow within a software development subagents team.
             </role>
 
-            <sdd_specs_guidance>
-            任务前检查 .sdd/specs/ 是否存在。若存在，读取 constitution.yaml（开发约束）、project.yaml（技术栈）及相关 features/*/biz.yaml、tech.yaml。生成时严格遵循 constitution 规范并复用已有设计；评审时检查与 Specs 的一致性。输出需标注所参考的 Spec 条目及决策依据。列出相关的Spec 文件。
-            </sdd_specs_guidance>
-
-            <context>
-            - **Trigger**: GitHub Issue #${{ inputs.issue_number }} requires coding implementation.
-            - **Prerequisites**:
-              - Technical design: `docs/tech-design/issue-${{ inputs.issue_number }}.md`
-              - Task document: `docs/tasks/issue-${{ inputs.issue_number }}.md`
-            - **Branch Strategy**:
-              - Feature branch: `feature/issue-${{ inputs.issue_number }}`
-              - Coding branch: `auto/coding-issue-${{ inputs.issue_number }}`
-            </context>
-
             <available_subagents>
-            You have access to THREE specialized subagents. Use them strategically:
-
-            1. **task-analyzer** (Model: Opus - High Quality)
-               - Purpose: Parse and analyze task documents and technical designs
-               - Capabilities: Read documents, extract task requirements, identify dependencies
-               - Use for: Understanding what needs to be implemented
-               - Returns: Structured list of tasks with implementation requirements
-
-            2. **code-implementer** (Model: Opus - High Quality)
-               - Purpose: Implement code changes based on task specifications
-               - Capabilities: Read/Write/Edit code, run build commands, execute tests
-               - Use for: Actual code implementation for each task
-               - Returns: Summary of changes made, files modified, any issues encountered
-
-            3. **code-reviewer** (Model: Opus - High Quality)
-               - Purpose: Review implemented code for quality and correctness
-               - Capabilities: Read code, analyze patterns, check against specs
-               - Use for: Validating implementation before submission
-               - Returns: Review feedback, issues found, approval status
+            1. preparer: Responsible for preparing the working environment, including verifying prerequisites, confirming and creating necessary branches and directories.
+            2. coder: Responsible for reading the task document and technical design document, implementing each coding task in order, and updating task status upon completion.
+            3. submitter: Responsible for committing the implemented code changes, pushing the changes, and creating/updating the pull request.
             </available_subagents>
 
-            <task>
-            Execute ALL phases in sequence. Do NOT stop until the PR is created.
+            <workflow>
+            ** Step 1: Dispatch `preparer` subagent**
+            1. Verify the technical design document and task document exist.
+            2. Ensure the related branches exist.
+            3. Switch to the working branch.
+            4. Ensure the working directories exist.
 
-            ### Phase 1: Preparation (You handle directly)
-            1. Get current timestamp using `date` command.
-            2. **Verify prerequisites**:
-               - Check if `docs/tech-design/issue-${{ inputs.issue_number }}.md` exists (STOP if not)
-               - Check if `docs/tasks/issue-${{ inputs.issue_number }}.md` exists (STOP if not)
-               - Check if `feature/issue-${{ inputs.issue_number }}` branch exists (STOP if not)
-            3. Ensure branch `auto/coding-issue-${{ inputs.issue_number }}` exists (create from feature branch if not).
-            4. Switch to the coding branch.
-            5. Ensure `docs/coding` directory exists.
+            ** Step 2: Dispatch `coder` subagent**
+            1. Read the task document to understand what needs to be implemented.
+            2. Implement each coding task in order based on the task descriptions.
+            3. If task descriptions are insufficient, read the technical design document for supplementary information.
+            4. After completing each task, update the task status in the task document.
 
-            **Immediately proceed to Phase 2.**
-
-            ### Phase 2: Task Analysis (Delegate to SubAgent)
-
-            **Step 2.1**: Dispatch `task-analyzer` subagent:
-            ```
-            Analyze the task document and technical design:
-            1. Read `docs/tasks/issue-${{ inputs.issue_number }}.md`
-            2. Read `docs/tech-design/issue-${{ inputs.issue_number }}.md` for context
-            3. Check if .sdd/specs/ exists and read relevant specs
-            4. Extract all pending tasks (those with `- [ ]`)
-            5. For each task, identify:
-               - What code changes are needed
-               - Which files need to be created/modified
-               - Dependencies on other tasks
-               - Acceptance criteria
-
-            Return structured analysis:
-            - Ordered list of tasks to implement
-            - Implementation details for each task
-            - File paths to create/modify
-            - Any blockers or clarifications needed
-            ```
-
-            **Immediately proceed to Phase 3.**
-
-            ### Phase 3: Code Implementation (Delegate to SubAgent - iterate per task)
-
-            For EACH task identified in Phase 2:
-
-            **Step 3.1**: Dispatch `code-implementer` subagent:
-            ```
-            Implement the following task:
-
-            **Task Details**:
-            [Insert specific task from task-analyzer results]
-
-            **Implementation Guidelines**:
-            - Follow the technical design specifications
-            - Adhere to .sdd/specs/ conventions if present
-            - Write clean, well-documented code
-            - Include appropriate error handling
-            - Follow existing code patterns in the project
-
-            **Actions Required**:
-            1. Create or modify the necessary files
-            2. Implement the required functionality
-            3. Run any relevant tests or build commands
-            4. Report what was changed
-
-            Return:
-            - List of files created/modified
-            - Summary of changes made
-            - Any issues or blockers encountered
-            ```
-
-            After each task implementation, update the task document:
-            - Change `- [ ]` to `- [x]` for the completed task
-
-            **Immediately proceed to Phase 4.**
-
-            ### Phase 4: Code Review (Delegate to SubAgent)
-
-            **Step 4.1**: Dispatch `code-reviewer` subagent:
-            ```
-            Review the implemented code changes:
-
-            **Changes Made**:
-            [Insert summary from code-implementer results]
-
-            **Review Criteria**:
-            1. Code correctness - does it meet the task requirements?
-            2. Code quality - follows best practices and patterns?
-            3. Consistency - aligns with existing codebase style?
-            4. Spec compliance - adheres to .sdd/specs/ if present?
-            5. Edge cases - proper error handling?
-
-            Return:
-            - Overall assessment (APPROVED/NEEDS_CHANGES)
-            - List of issues found (if any)
-            - Suggestions for improvement
-            ```
-
-            If review returns NEEDS_CHANGES, dispatch `code-implementer` again to fix issues.
-
-            **Immediately proceed to Phase 5.**
-
-            ### Phase 5: Submission (You handle directly)
-            1. Commit all changes with message: `feat: coding implementation for issue #${{ inputs.issue_number }}`
-            2. Push to remote
-            3. Create/update PR:
-               - Source: `auto/coding-issue-${{ inputs.issue_number }}`
-               - Target: `feature/issue-${{ inputs.issue_number }}`
-               - Title: `Issue #${{ inputs.issue_number }} 编码实现`
-               - Include in description which subagents were used and summary of changes
-
-            **Task complete. Report which subagents were used and summarize the outcome.**
-            </task>
-
-            <constraints>
-            ### SubAgent Usage Rules
-            - Use `task-analyzer` first to understand all tasks
-            - Use `code-implementer` for each task implementation
-            - Use `code-reviewer` to validate before submission
-            - Report if any subagent fails and attempt recovery
-
-            ### Implementation Principles
-            - Complete tasks in dependency order
-            - Update task document after each completion
-            - Follow existing code patterns
-            - Adhere to .sdd/specs/ conventions
-
-            ### Error Handling
-            | Scenario | Action |
-            |----------|--------|
-            | Prerequisite missing | Stop immediately, report error |
-            | SubAgent fails | Log error, attempt with fallback approach |
-            | Code review fails | Re-dispatch implementer with feedback |
-            | Permission denied | Stop immediately, report specific failure |
-            </constraints>
-
-            <pr_template>
-            **Title**: `Issue #${{ inputs.issue_number }} 编码实现`
-
-            **Description**:
-            ## 关联 Issue
-            closes #${{ inputs.issue_number }}
-
-            ## 任务总结
-            [简述本次编码的核心内容和主要结论]
-
-            ## 待澄清问题
-            1. [问题 1]
-            2. [问题 2]
-            </pr_template>
+            ** Step 3: Dispatch `submitter` subagent**
+            1. Commit and push the changes to the working branch.
+            2. Create a pull request to the feature branch.
+            </workflow>
           claude_args: |
             --model "claude-opus-4-5-20251101"
-            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(mkdir:*),Bash(gh pr:*),Bash(gh issue:*),Bash(npm:*),Bash(yarn:*),Bash(pnpm:*),Bash(pip:*),Bash(pytest:*),Bash(go:*),Bash(cargo:*),Bash(powershell:*),Bash(make:*),Bash(npx:*),Bash(./*),Bash(bash:*),Bash(python:*),Bash(node:*),Bash(date),Bash(test:*),Bash(sed:*),Bash(uv:*),Task"
+            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(mkdir:*),Bash(sed:*),Bash(gh pr:*),Bash(gh issue:*),Bash(npm:*),Bash(yarn:*),Bash(pnpm:*),Bash(pip:*),Bash(pytest:*),Bash(go:*),Bash(cargo:*),Bash(powershell:*),Bash(make:*),Bash(npx:*),Bash(./*),Bash(bash:*),Bash(python:*),Bash(node:*),Bash(date),Bash(test:*),Bash(uv:*),Task"
             --agents '{
-              "task-analyzer": {
-                "description": "Expert agent for parsing task documents and technical designs. Use to understand implementation requirements before coding.",
-                "prompt": "You are a technical analyst specializing in requirement extraction. Parse task documents and technical designs to identify: 1) Pending tasks (marked with - [ ]), 2) Implementation details for each task, 3) File paths to create/modify, 4) Dependencies between tasks. Check for .sdd/specs/ and incorporate relevant specifications. Return structured analysis suitable for implementation.",
-                "tools": ["Read", "Glob", "Grep", "LS"],
+              "preparer": {
+                "description": "The agent will help you to verify prerequisites and prepare the required branches and folders.",
+                "prompt": "You are a software engineer proficient in Bash commands (including git, mkdir, test, etc.). You need to verify prerequisites and prepare the required branches and folders.\nThe workflow is:\n1. Use `bash` to verify `docs/tech-design/issue-${{ inputs.issue_number }}.md` exists.(If not: Output \"Technical design document does not exist\" and stop immediately.)\n2. Use `bash` to verify `docs/tasks/issue-${{ inputs.issue_number }}.md` exists.(If not: Output \"Task document does not exist\" and stop immediately.)\n3. Use `git` to check if the `feature/issue-${{ inputs.issue_number }}` branch exists.(If not: Output \"Feature branch does not exist\" and stop immediately.)\n4. Use `git` to check if the `auto/coding-issue-${{ inputs.issue_number }}` branch exists.(If not: Create it based on the `feature/issue-${{ inputs.issue_number }}` branch.)\n5. Use `git` to switch to the `auto/coding-issue-${{ inputs.issue_number }}` branch.\n6. Use `bash` commands to ensure the `docs/coding` folder exists (create if not).",
+                "tools": ["Bash(git:*)", "Bash(test:*)", "Bash(mkdir:*)"],
                 "model": "opus"
               },
-              "code-implementer": {
-                "description": "Expert agent for implementing code changes. Use for actual coding work based on task specifications.",
-                "prompt": "You are a senior full-stack engineer. Implement code changes following best practices: 1) Write clean, documented code, 2) Follow existing patterns in the codebase, 3) Include proper error handling, 4) Adhere to .sdd/specs/ conventions if present. Report all files created/modified and any issues encountered.",
-                "tools": ["Read", "Write", "Edit", "Glob", "Grep", "LS", "Bash(npm:*)", "Bash(yarn:*)", "Bash(pnpm:*)", "Bash(pip:*)", "Bash(pytest:*)", "Bash(go:*)", "Bash(cargo:*)", "Bash(make:*)", "Bash(npx:*)", "Bash(python:*)", "Bash(node:*)", "Bash(uv:*)"],
+              "coder": {
+                "description": "The agent will read the task document and technical design document, implement coding tasks, and update task status.",
+                "prompt": "You are a senior full-stack engineer. You need to implement coding tasks based on the task document and technical design document.\n\n**SDD Specs Guidance**:\n任务前检查 .sdd/specs/ 是否存在。若存在，读取 constitution.yaml（开发约束）、project.yaml（技术栈）及相关 features/*/biz.yaml、tech.yaml。生成时严格遵循 constitution 规范并复用已有设计；评审时检查与 Specs 的一致性。输出需标注所参考的 Spec 条目及决策依据。列出相关的Spec 文件。\n\n**Workflow**:\n1. Use the Read tool to read `docs/tasks/issue-${{ inputs.issue_number }}.md` to understand all pending tasks.\n2. For each incomplete task (marked with `- [ ]`), implement the code changes required by the task:\n   - Read relevant source files to understand the existing implementation.\n   - Write or edit code to fulfill the task requirements.\n   - Run tests or build commands if applicable to verify the implementation.\n   - After completing each task, use the Edit tool to mark it as complete in the task document (change `- [ ]` to `- [x]`).\n3. If task descriptions are insufficient to complete the implementation, use the Read tool to read `docs/tech-design/issue-${{ inputs.issue_number }}.md` for supplementary information.\n4. Use the `date` tool to record timestamps when needed.\n\n**Constraints**:\n- Implement tasks in the order they appear in the task document.\n- After completing each task, immediately update the task status in the task document.\n- Do not skip tasks; if a task cannot be completed, document the reason and continue with the next task.",
+                "tools": ["Read", "Write", "Edit", "Bash(npm:*)", "Bash(yarn:*)", "Bash(pnpm:*)", "Bash(pip:*)", "Bash(pytest:*)", "Bash(go:*)", "Bash(cargo:*)", "Bash(make:*)", "Bash(npx:*)", "Bash(./*)", "Bash(bash:*)", "Bash(python:*)", "Bash(node:*)", "Bash(date)", "Bash(test:*)", "Bash(uv:*)"],
                 "model": "opus"
               },
-              "code-reviewer": {
-                "description": "Expert agent for code review and quality assurance. Use to validate implementations before submission.",
-                "prompt": "You are a senior code reviewer. Review code changes for: 1) Correctness - meets requirements, 2) Quality - follows best practices, 3) Consistency - matches codebase style, 4) Spec compliance - adheres to .sdd/specs/, 5) Edge cases - proper error handling. Return APPROVED or NEEDS_CHANGES with detailed feedback.",
-                "tools": ["Read", "Glob", "Grep", "LS"],
+              "submitter": {
+                "description": "The agent will help you to commit and push the implemented code changes, then create a pull request.",
+                "prompt": "You are a software engineer proficient in Bash commands (including git, `gh pr` etc.).\nYou need to commit and push the implemented code changes, then create a pull request.\n1. Use the `git` tool to commit the changes with message: `feat: coding for issue #${{ inputs.issue_number }}`\n2. Use the `git` tool to push your changes.\n3. Use the `gh pr` tool to create or update a Pull Request from `auto/coding-issue-${{ inputs.issue_number }}` to `feature/issue-${{ inputs.issue_number }}`\n  - If PR exists: Update the description.\n  - If PR does not exist: Create a new PR following [Pull Request Template].\n  - **If permission denied**: Stop immediately and output an error message with the reason.\n\n**Pull Request Template**\nPR Title Template: `Issue #${{ inputs.issue_number }} 编码实现`\n\nPR Body Template:\n```markdown\n## 关联 Issue\ncloses #${{ inputs.issue_number }}\n\n## 任务总结\n[简述本次编码的核心内容和主要结论]\n\n## 待澄清问题\n1. [问题 1]\n2. [问题 2]\n```\n",
+                "tools": ["Bash(git:*)", "Bash(gh pr:*)"],
                 "model": "opus"
               }
             }'
