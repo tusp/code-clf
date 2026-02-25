@@ -21,8 +21,6 @@ on:
         default: ""
         description: "Bot name for command detection"
     secrets:
-      CALLER_GITHUB_TOKEN:
-        required: true
       ANTHROPIC_API_KEY:
         required: true
       AI_PROXY_GATEWAY_URL:
@@ -37,6 +35,7 @@ permissions:
 
 jobs:
   claude-revise:
+    name: "修订需求分析"
     runs-on:
       group: ai-coding-group
     steps:
@@ -46,7 +45,7 @@ jobs:
         env:
           EXPECTED_LABEL: ai-analysis
         with:
-          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const prNumber = ${{ inputs.pr_number }};
             const [owner, repo] = "${{ inputs.repository }}".split("/");
@@ -132,14 +131,14 @@ jobs:
         with:
           repository: ${{ inputs.repository }}
           fetch-depth: 0
-          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Get PR details
         id: pr_details
         if: steps.validate_stage.outputs.should_run == 'true'
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const [owner, repo] = "${{ inputs.repository }}".split("/");
             const pr = await github.rest.pulls.get({

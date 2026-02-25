@@ -26,9 +26,12 @@ on:
         required: false
         default: ""
         description: "Bot name for command prefix"
+      repo_vars:
+        type: string
+        required: false
+        default: '{}'
+        description: "JSON-serialized repo/org variables from caller"
     secrets:
-      CALLER_GITHUB_TOKEN:
-        required: true
       PAT_TOKEN:
         required: true
       OPENAI_API_KEY:
@@ -39,8 +42,6 @@ on:
         required: true
       CODEX_MODEL:
         required: true
-      GEMINI_MODEL:
-        required: true
 
 permissions:
   contents: read
@@ -49,6 +50,7 @@ permissions:
 
 jobs:
   ai-review:
+    name: "评审技术设计"
     runs-on:
       group: ai-coding-group
     timeout-minutes: 30
@@ -63,7 +65,7 @@ jobs:
           BOT_NAME: ${{ inputs.bot_name }}
           COMMENT_BODY: ${{ inputs.comment_body }}
         with:
-          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const botName = (process.env.BOT_NAME || '').trim();
             const commandPrefix = botName ? `@${botName} /review` : '';
@@ -146,7 +148,7 @@ jobs:
           EXPECTED_LABEL: ai-tech-design
           PR_NUMBER: ${{ steps.pr_context.outputs.pr_number }}
         with:
-          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const [owner, repo] = "${{ inputs.repository }}".split("/");
             const expectedLabel = process.env.EXPECTED_LABEL;
@@ -240,7 +242,7 @@ jobs:
         with:
           repository: ${{ inputs.repository }}
           ref: refs/pull/${{ steps.pr_context.outputs.pr_number }}/merge
-          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Pre-fetch base and head refs for the PR
         if: steps.validate_stage.outputs.should_run == 'true'
@@ -325,7 +327,7 @@ jobs:
           GOOGLE_GEMINI_BASE_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
-          gemini_model: ${{ secrets.GEMINI_MODEL }}
+          gemini_model: ${{ fromJSON(inputs.repo_vars).GEMINI_MODEL }}
           prompt: |
             <role>
             You are a senior software architect reviewing Technical Design Document submitted as GitHub Pull Requests. You provide constructive, actionable feedback in Chinese.
@@ -448,6 +450,7 @@ jobs:
           PY
 
   post_feedback:
+    name: "发布评审反馈"
     runs-on:
       group: ai-coding-group
     needs: ai-review

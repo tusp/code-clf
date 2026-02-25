@@ -1,0 +1,339 @@
+name: Step 5-1 AI 测试用例生成 (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      repository:
+        type: string
+        required: true
+        description: "Caller repo full name, e.g. org/repo"
+      issue_number:
+        type: number
+        required: true
+        description: "Issue number to generate test cases for"
+      main_branch:
+        type: string
+        required: false
+        default: ""
+        description: "Fallback main branch name. Priority: 1) issue body 2) this input 3) default 'main'"
+      test_case_repo:
+        type: string
+        required: true
+        description: "Test case repository full name (e.g. org/repo), used to trigger the test case generation workflow"
+
+permissions:
+  id-token: write
+  issues: write
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  pre-check:
+    name: "前置检查"
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    concurrency:
+      group: test-cases-issue-${{ inputs.issue_number }}
+      cancel-in-progress: true
+    outputs:
+      should_run: ${{ steps.parse_tester.outputs.should_run }}
+      requirement_tester: ${{ steps.parse_tester.outputs.requirement_tester }}
+    steps:
+      - name: Parse requirement tester from issue
+        id: parse_tester
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const [owner, repo] = '${{ inputs.repository }}'.split('/');
+            const issueNumber = ${{ inputs.issue_number }};
+
+            let requirementTester = '';
+            try {
+              const { data: issue } = await github.rest.issues.get({
+                owner, repo, issue_number: issueNumber
+              });
+              const body = issue.body || '';
+              const match = body.match(/### 需求测试负责人\s*\n\n([^\n]+)/i);
+              if (match && match[1].trim() && match[1].trim() !== '_No response_') {
+                requirementTester = match[1].trim();
+              }
+            } catch (error) {
+              core.warning(`Failed to parse requirement_tester from issue body: ${error.message}`);
+            }
+
+            if (!requirementTester) {
+              core.warning('⏭️ 需求测试负责人（99U工号）未填写，跳过测试用例生成');
+              core.notice('测试用例生成已跳过，如需生成请在 Issue 表单「需求测试负责人」字段填写有效的99U工号（6-8位数字）');
+              core.setOutput('should_run', 'false');
+              return;
+            }
+            if (!/^\d{6,8}$/.test(requirementTester)) {
+              core.warning(`⏭️ 需求测试负责人格式无效（需为6-8位纯数字的99U工号），当前值: ${requirementTester}，跳过测试用例生成`);
+              core.notice('测试用例生成已跳过，如需生成请在 Issue 表单「需求测试负责人」字段填写有效的99U工号（6-8位数字）');
+              core.setOutput('should_run', 'false');
+              return;
+            }
+
+            core.info(`✅ Requirement tester (99U): ${requirementTester}`);
+            core.setOutput('should_run', 'true');
+            core.setOutput('requirement_tester', requirementTester);
+
+  generate-test-cases:
+    name: "AI 测试用例生成"
+    needs: pre-check
+    if: needs.pre-check.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: test-cases-issue-${{ inputs.issue_number }}
+      cancel-in-progress: true
+    steps:
+      - name: Detect main branch
+        id: detect_main_branch
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const inputMainBranch = '${{ inputs.main_branch }}';
+            const [owner, repo] = '${{ inputs.repository }}'.split('/');
+            const issueNumber = ${{ inputs.issue_number }};
+
+            // 优先从 issue body 解析
+            try {
+              const { data: issue } = await github.rest.issues.get({
+                owner,
+                repo,
+                issue_number: issueNumber
+              });
+
+              const body = issue.body || '';
+              const match = body.match(/### 主分支\s*\n\n([^\n]+)/i);
+
+              if (match && match[1].trim()) {
+                const mainBranch = match[1].trim();
+                // 忽略 GitHub Issue 表单未填写时的默认值
+                if (mainBranch !== '_No response_') {
+                  core.setOutput('main_branch', mainBranch);
+                  core.info(`Using main_branch from issue body: ${mainBranch}`);
+                  return;
+                }
+              }
+            } catch (error) {
+              core.warning(`Failed to fetch issue: ${error.message}`);
+            }
+
+            // 其次使用 caller 传入的值
+            if (inputMainBranch) {
+              core.setOutput('main_branch', inputMainBranch);
+              core.info(`Using main_branch from workflow input: ${inputMainBranch}`);
+              return;
+            }
+
+            // 默认使用 main
+            core.setOutput('main_branch', 'main');
+            core.info(`Using default main_branch: main`);
+
+      - name: Ensure Issue Branch Exists
+        id: ensure_branches
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const issueNumber = ${{ inputs.issue_number }};
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
+
+            const mainBranch = '${{ steps.detect_main_branch.outputs.main_branch }}';
+            const issueBranch = `feature/issue-${issueNumber}`;
+
+            async function getRef(branch) {
+              return github.rest.git.getRef({
+                owner,
+                repo,
+                ref: `heads/${branch}`,
+              });
+            }
+
+            async function ensureBranch(branch, baseSha) {
+              try {
+                const ref = await getRef(branch);
+                core.info(`Branch ${branch} already exists at ${ref.data.object.sha}`);
+                return ref.data.object.sha;
+              } catch (error) {
+                if (error.status === 404) {
+                  core.info(`Creating branch ${branch} from ${baseSha}`);
+                  await github.rest.git.createRef({
+                    owner,
+                    repo,
+                    ref: `refs/heads/${branch}`,
+                    sha: baseSha,
+                  });
+                  const createdRef = await getRef(branch);
+                  core.info(`Branch ${branch} created at ${createdRef.data.object.sha}`);
+                  return createdRef.data.object.sha;
+                }
+                throw error;
+              }
+            }
+
+            const mainRef = await getRef(mainBranch);
+            const mainSha = mainRef.data.object.sha;
+            core.info(`Main branch ${mainBranch} at ${mainSha}`);
+
+            await ensureBranch(issueBranch, mainSha);
+
+            core.setOutput('issue_branch', issueBranch);
+
+      - name: Checkout Work Branch
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository }}
+          ref: ${{ steps.ensure_branches.outputs.issue_branch }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Collect Information and Trigger Test Case Workflow
+        id: trigger_workflow
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const issueNumber = '${{ inputs.issue_number }}';
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
+            const testCaseRepo = '${{ inputs.test_case_repo }}';
+            const issueBranch = '${{ steps.ensure_branches.outputs.issue_branch }}';
+            const requirementTester = '${{ needs.pre-check.outputs.requirement_tester }}';
+
+            // 1. 获取 issue 信息
+            let issueUrl = '';
+            try {
+              const { data: issue } = await github.rest.issues.get({
+                owner,
+                repo,
+                issue_number: issueNumber
+              });
+              issueUrl = issue.html_url;
+              console.log(`Issue URL: ${issueUrl}`);
+            } catch (error) {
+              core.setFailed(`Failed to fetch issue #${issueNumber}: ${error.message}`);
+              return;
+            }
+
+            // 2. 从文件系统读取文档文件内容
+            const fs = require('fs');
+            const requirementFile = `docs/requirements/issue-${issueNumber}.md`;
+            const techDesignFile = `docs/tech-design/issue-${issueNumber}.md`;
+
+            console.log(`Issue branch: ${issueBranch}`);
+            console.log(`Reading requirement file: ${requirementFile}`);
+            console.log(`Reading tech design file: ${techDesignFile}`);
+
+            let requirementContent = '';
+            let techDesignContent = '';
+
+            // 从文件系统读取需求文档内容（必须存在）
+            try {
+              if (!fs.existsSync(requirementFile)) {
+                core.setFailed(`Requirement file not found: ${requirementFile}`);
+                return;
+              }
+              requirementContent = fs.readFileSync(requirementFile, 'utf-8');
+              console.log(`✅ Requirement file loaded, size: ${requirementContent.length} bytes`);
+            } catch (error) {
+              core.setFailed(`Failed to read requirement file: ${error.message}`);
+              return;
+            }
+
+            // 从文件系统读取技术设计文档内容（可选）
+            try {
+              if (fs.existsSync(techDesignFile)) {
+                techDesignContent = fs.readFileSync(techDesignFile, 'utf-8');
+                console.log(`✅ Tech design file loaded, size: ${techDesignContent.length} bytes`);
+              } else {
+                core.warning(`Tech design file not found: ${techDesignFile}`);
+              }
+            } catch (error) {
+              core.warning(`Failed to read tech design file: ${error.message}`);
+            }
+
+            // 3. 获取 test_case_repo 的默认分支
+            const [tcOwner, tcRepo] = testCaseRepo.split('/');
+            let tcDefaultBranch = 'master';
+            try {
+              const { data: repoData } = await github.rest.repos.get({
+                owner: tcOwner,
+                repo: tcRepo
+              });
+              tcDefaultBranch = repoData.default_branch || 'master';
+              console.log(`test_case_repo default branch: ${tcDefaultBranch}`);
+            } catch (error) {
+              core.warning(`Failed to get test_case_repo default branch, using '${tcDefaultBranch}': ${error.message}`);
+            }
+
+            // 4. 触发 test_case_repo 的 ai-generate-test-cases.yml workflow（使用 PAT_TOKEN 跨仓库权限）
+            console.log(`Triggering workflow in ${testCaseRepo} on branch ${tcDefaultBranch}...`);
+            const patToken = process.env.PAT_TOKEN;
+            const dispatchResponse = await fetch(
+              `https://api.github.com/repos/${testCaseRepo}/actions/workflows/ai-generate-test-cases.yml/dispatches`,
+              {
+                method: 'POST',
+                headers: {
+                  'Authorization': `Bearer ${patToken}`,
+                  'Accept': 'application/vnd.github+json',
+                  'X-GitHub-Api-Version': '2022-11-28',
+                  'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                  ref: tcDefaultBranch,
+                  inputs: {
+                    requirement: requirementContent,
+                    tech_design: techDesignContent,
+                    issue_url: issueUrl,
+                    qa: requirementTester
+                  }
+                })
+              }
+            );
+
+            console.log(`Dispatch response status: ${dispatchResponse.status}`);
+
+            if (!dispatchResponse.ok) {
+              const responseText = await dispatchResponse.text();
+              core.setOutput('comment_body', `❌ 测试用例生成触发失败\n\n错误信息: workflow dispatch failed with status ${dispatchResponse.status}: ${responseText}`);
+              core.setFailed(`workflow dispatch failed with status ${dispatchResponse.status}: ${responseText}`);
+              return;
+            }
+
+            console.log('✅ Test case generation workflow triggered successfully');
+            const actionsUrl = `https://github.com/${testCaseRepo}/actions/workflows/ai-generate-test-cases.yml`;
+            const commentBody = `🧪 测试用例生成已触发\n\n` +
+              `- 测试用例仓库: [${testCaseRepo}](${actionsUrl})\n` +
+              `- issue_url: ${issueUrl}\n` +
+              `- qa: ${requirementTester}\n`;
+
+            core.setOutput('comment_body', commentBody);
+        env:
+          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
+
+      - name: Report feedback
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
+            const issueNumber = ${{ inputs.issue_number }};
+            const commentBody = `${{ steps.trigger_workflow.outputs.comment_body }}`;
+
+            if (!commentBody) {
+              core.info('No feedback comment to post.');
+              return;
+            }
+
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: issueNumber,
+              body: commentBody
+            });

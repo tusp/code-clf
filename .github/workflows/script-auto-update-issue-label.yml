@@ -24,16 +24,13 @@ on:
         required: false
         default: ""
         description: "Body of the PR"
-    secrets:
-      CALLER_GITHUB_TOKEN:
-        required: true
-
 permissions:
   issues: write
   pull-requests: read
 
 jobs:
   update-issue-label:
+    name: "自动标签更新"
     if: inputs.pr_merged == true
     runs-on: ubuntu-latest
     steps:
@@ -76,7 +73,7 @@ jobs:
         if: steps.extract_issue.outputs.has_issue == 'true'
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+          github-token: ${{ secrets.PAT_TOKEN }}
           script: |
             const issueNumber = parseInt('${{ steps.extract_issue.outputs.issue_number }}');
             const [owner, repo] = "${{ inputs.repository }}".split("/");
@@ -95,18 +92,18 @@ jobs:
               const transitions = [
                 {
                   from: 'ai-analysis',
-                  to: 'ai-tech-design',
-                  note: '下一阶段：技术设计'
+                  to: ['ai-tech-design'],
+                  note: ['下一阶段：技术设计']
                 },
                 {
                   from: 'ai-tech-design',
-                  to: 'ai-task-breakdown',
-                  note: '下一阶段：任务原子化拆分'
+                  to: ['ai-task-breakdown', 'ai-test-generate'],
+                  note: ['下一阶段：任务原子化拆分', '下一阶段：生成功能用例']
                 },
                 {
                   from: 'ai-task-breakdown',
-                  to: 'ai-coding',
-                  note: '下一阶段：编码实施'
+                  to: ['ai-coding'],
+                  note: ['下一阶段：编码实施']
                 }
               ];
 
@@ -132,7 +129,7 @@ jobs:
                 owner,
                 repo,
                 issue_number: issueNumber,
-                labels: [transition.to]
+                labels: transition.to
               });
 
               console.log(`✅ Successfully updated label for issue #${issueNumber}`);

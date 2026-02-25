@@ -22,8 +22,6 @@ on:
         default: ""
         description: "Fallback main branch name. Priority: 1) issue body 2) this input 3) default 'main'"
     secrets:
-      CALLER_GITHUB_TOKEN:
-        required: true
       ANTHROPIC_API_KEY:
         required: true
       AI_PROXY_GATEWAY_URL:
@@ -37,6 +35,7 @@ permissions:
 
 jobs:
   generate-tech-design:
+    name: "AI 技术设计"
     runs-on:
       group: ai-coding-group
     timeout-minutes: 30
@@ -45,7 +44,7 @@ jobs:
         id: detect_main_branch
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const inputMainBranch = '${{ inputs.main_branch }}';
             const [owner, repo] = '${{ inputs.repository }}'.split('/');
@@ -90,7 +89,7 @@ jobs:
         id: ensure_branches
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const issueNumber = ${{ inputs.issue_number }};
             const [owner, repo] = "${{ inputs.repository }}".split("/");
@@ -142,7 +141,7 @@ jobs:
           repository: ${{ inputs.repository }}
           ref: ${{ steps.ensure_branches.outputs.issue_branch }}
           fetch-depth: 0
-          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Prepare Directory Structure
         run: |

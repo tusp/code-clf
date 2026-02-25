@@ -1,0 +1,391 @@
+# ╔══════════════════════════════════════════════════════════════╗
+# ║  ai-event-router.yml — 统一事件路由                           ║
+# ║  接收 dispatcher 透传的 event_name，根据事件类型和内容           ║
+# ║  路由到对应的 reusable workflow                               ║
+# ║                                                              ║
+# ║  新增处理逻辑只需在此文件添加 job，dispatcher 无需修改            ║
+# ╚══════════════════════════════════════════════════════════════╝
+
+name: AI Event Router
+
+on:
+  workflow_call:
+    inputs:
+      event_name:
+        type: string
+        required: true
+        description: "原始 github.event_name（workflow_call 中会被覆盖，需显式传递）"
+      repo_vars:
+        type: string
+        required: false
+        default: '{}'
+        description: "JSON-serialized repo/org variables from caller"
+
+# ═══════════════════════════════════════════════════════════════
+# ║                    Label 触发 (issues:labeled)               ║
+# ═══════════════════════════════════════════════════════════════
+
+jobs:
+
+  # ─────────────────── Label: AI 流水线 ───────────────────
+  ai-init:
+    name: "AI 初始化"
+    if: inputs.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'ai-init'
+    uses: ./.github/workflows/ai-initialize.yml
+    with:
+      issue_number: ${{ github.event.issue.number }}
+      target_branch: ${{ github.event.repository.default_branch }}
+    secrets: inherit
+
+  ai-analysis:
+    name: "AI 需求分析"
+    if: inputs.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'ai-analysis'
+    uses: ./.github/workflows/ai-generate-requirement-analysis.yml
+    with:
+      repository: ${{ github.repository }}
+      issue_number: ${{ github.event.issue.number }}
+      main_branch: ${{ github.event.repository.default_branch }}
+    secrets: inherit
+
+  ai-tech-design:
+    name: "AI 技术设计"
+    if: inputs.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'ai-tech-design'
+    uses: ./.github/workflows/ai-generate-tech-design.yml
+    with:
+      repository: ${{ github.repository }}
+      issue_number: ${{ github.event.issue.number }}
+      main_branch: ${{ github.event.repository.default_branch }}
+    secrets: inherit
+
+  ai-task-breakdown:
+    name: "AI 任务拆分"
+    if: inputs.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'ai-task-breakdown'
+    uses: ./.github/workflows/ai-generate-task-breakdown.yml
+    with:
+      repository: ${{ github.repository }}
+      issue_number: ${{ github.event.issue.number }}
+      main_branch: ${{ github.event.repository.default_branch }}
+    secrets: inherit
+
+  ai-test-generate:
+    name: "AI 测试用例生成"
+    if: inputs.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'ai-test-generate'
+    uses: ./.github/workflows/ai-generate-test-cases.yml
+    with:
+      repository: ${{ github.repository }}
+      issue_number: ${{ github.event.issue.number }}
+      main_branch: ${{ github.event.repository.default_branch }}
+      test_case_repo: ${{ fromJSON(inputs.repo_vars).TEST_CASE_REPO || '' }}
+    secrets: inherit
+
+  ai-coding:
+    name: "AI 编码"
+    if: inputs.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'ai-coding'
+    uses: ./.github/workflows/ai-generate-coding.yml
+    with:
+      repository: ${{ github.repository }}
+      issue_number: ${{ github.event.issue.number }}
+      main_branch: ${{ github.event.repository.default_branch }}
+    secrets: inherit
+
+  # ─────────────────── Label: Code2Spec ───────────────────
+  code2spec-parse:
+    name: "解析 Code2Spec 参数"
+    if: inputs.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'code2spec'
+    runs-on: ubuntu-latest
+    outputs:
+      repo_ref: ${{ steps.parse.outputs.repo_ref }}
+      extra_ignore_dirs: ${{ steps.parse.outputs.extra_ignore_dirs }}
+    steps:
+      - name: Parse parameters from issue body
+        id: parse
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issueBody = context.payload.issue?.body || '';
+
+            function extractField(body, fieldName, defaultValue = '') {
+              const patterns = [
+                new RegExp(`###\\s*${fieldName}[\\s\\S]*?\\n\\n([^#\\n][^\\n]*)`, 'i'),
+                new RegExp(`###\\s*${fieldName}[\\s\\S]*?\\n([^#\\n][^\\n]*)`, 'i'),
+                new RegExp(`${fieldName}[：:]\\s*([^\\n]+)`, 'i')
+              ];
+              for (const regex of patterns) {
+                const match = body.match(regex);
+                if (match && match[1] && match[1].trim() !== '_No response_' && match[1].trim() !== '') {
+                  return match[1].trim();
+                }
+              }
+              return defaultValue;
+            }
+
+            const repoRef = extractField(issueBody, '分支/Tag', 'master');
+
+            let extraIgnoreDirs = '[]';
+            const extraIgnoreMatch = issueBody.match(/###\s*额外忽略目录[\s\S]*?\n\n([\s\S]*?)(?=\n###|$)/i);
+            if (extraIgnoreMatch && extraIgnoreMatch[1]) {
+              const lines = extraIgnoreMatch[1].split('\n')
+                .map(l => l.trim())
+                .filter(l => l && l !== '_No response_');
+              if (lines.length > 0) {
+                extraIgnoreDirs = JSON.stringify(lines);
+              }
+            }
+
+            core.setOutput('repo_ref', repoRef);
+            core.setOutput('extra_ignore_dirs', extraIgnoreDirs);
+            core.info(`📋 repo_ref: ${repoRef}, extra_ignore_dirs: ${extraIgnoreDirs}`);
+
+  code2spec-label-run:
+    name: "执行 Code2Spec (标签触发)"
+    needs: code2spec-parse
+    if: inputs.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'code2spec'
+    uses: ./.github/workflows/code2spec.yml
+    with:
+      caller_repo: ${{ github.repository }}
+      issue_number: ${{ github.event.issue.number }}
+      repo_ref: ${{ needs.code2spec-parse.outputs.repo_ref }}
+      extra_ignore_dirs: ${{ needs.code2spec-parse.outputs.extra_ignore_dirs }}
+    secrets: inherit
+
+# ═══════════════════════════════════════════════════════════════
+# ║           PR / Comment 触发 (pull_request / issue_comment)   ║
+# ═══════════════════════════════════════════════════════════════
+
+  detect-pr-stage:
+    name: "检测 PR 阶段"
+    if: >-
+      (inputs.event_name == 'pull_request' && github.event.action == 'opened')
+      || (inputs.event_name == 'issue_comment' && github.event.action == 'created')
+    runs-on: ubuntu-latest
+    outputs:
+      stage: ${{ steps.detect.outputs.stage }}
+      pr_number: ${{ steps.detect.outputs.pr_number }}
+      is_revise: ${{ steps.detect.outputs.is_revise }}
+      repo_ref: ${{ steps.detect.outputs.repo_ref }}
+      issue_number: ${{ steps.detect.outputs.issue_number }}
+    steps:
+      - name: Detect stage and intent
+        id: detect
+        uses: actions/github-script@v7
+        with:
+          script: |
+            let repoVars = {};
+            try { repoVars = JSON.parse(process.env.REPO_VARS || '{}'); } catch(e) {}
+            const botName = repoVars.BOT_NAME || '';
+            const eventName = '${{ inputs.event_name }}';
+
+            let prNumber;
+            let headRef;
+            let isRevise = false;
+
+            // /spec-gen 评论 → code2spec
+            if (eventName === 'issue_comment') {
+              const commentBody = (context.payload.comment?.body || '').trimStart();
+              if (commentBody.startsWith('/spec-gen')) {
+                if (context.payload.comment?.id) {
+                  try {
+                    await github.rest.reactions.createForIssueComment({
+                      owner: context.repo.owner,
+                      repo: context.repo.repo,
+                      comment_id: context.payload.comment.id,
+                      content: 'rocket'
+                    });
+                  } catch(e) { core.warning('Failed to add reaction: ' + e.message); }
+                }
+                const branchMatch = commentBody.match(/--branch\s+(\S+)/);
+                core.setOutput('stage', 'code2spec');
+                core.setOutput('pr_number', '');
+                core.setOutput('is_revise', 'false');
+                core.setOutput('repo_ref', branchMatch ? branchMatch[1] : 'master');
+                core.setOutput('issue_number', (context.payload.issue?.number || '').toString());
+                return;
+              }
+            }
+
+            if (eventName === 'pull_request') {
+              prNumber = context.payload.pull_request.number;
+              headRef = context.payload.pull_request.head.ref;
+            } else if (eventName === 'issue_comment') {
+              if (!context.payload.issue.pull_request) {
+                core.setOutput('stage', '');
+                core.setOutput('pr_number', '');
+                core.setOutput('is_revise', 'false');
+                return;
+              }
+              prNumber = context.payload.issue.number;
+              const { data: pr } = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: prNumber
+              });
+              headRef = pr.head.ref;
+
+              const commentBody = context.payload.comment.body || '';
+              if (botName && commentBody.includes(`@${botName}`) && !commentBody.includes('/review')) {
+                isRevise = true;
+              }
+            }
+
+            let stage = '';
+            if (headRef) {
+              if (headRef.includes('requirement-analysis')) stage = 'requirement-analysis';
+              else if (headRef.includes('tech-design')) stage = 'tech-design';
+              else if (headRef.includes('tasks')) stage = 'task-breakdown';
+              else if (headRef.includes('coding')) stage = 'coding';
+            }
+
+            core.info(`Stage: ${stage}, PR: ${prNumber}, Revise: ${isRevise}`);
+            core.setOutput('stage', stage);
+            core.setOutput('pr_number', prNumber ? prNumber.toString() : '');
+            core.setOutput('is_revise', isRevise.toString());
+            core.setOutput('repo_ref', '');
+            core.setOutput('issue_number', '');
+        env:
+          REPO_VARS: ${{ inputs.repo_vars }}
+
+  # ─────────────────── PR: Review ───────────────────
+  review-requirement:
+    name: "评审需求分析"
+    needs: detect-pr-stage
+    if: needs.detect-pr-stage.outputs.stage == 'requirement-analysis' && needs.detect-pr-stage.outputs.is_revise != 'true'
+    uses: ./.github/workflows/ai-review-requirement-analysis.yml
+    with:
+      repository: ${{ github.repository }}
+      pr_number: ${{ fromJSON(needs.detect-pr-stage.outputs.pr_number) }}
+      event_name: ${{ inputs.event_name }}
+      comment_body: ${{ github.event.comment.body || '' }}
+      bot_name: ${{ fromJSON(inputs.repo_vars).BOT_NAME || '' }}
+      repo_vars: ${{ inputs.repo_vars }}
+    secrets: inherit
+
+  review-tech-design:
+    name: "评审技术设计"
+    needs: detect-pr-stage
+    if: needs.detect-pr-stage.outputs.stage == 'tech-design' && needs.detect-pr-stage.outputs.is_revise != 'true'
+    uses: ./.github/workflows/ai-review-tech-design.yml
+    with:
+      repository: ${{ github.repository }}
+      pr_number: ${{ fromJSON(needs.detect-pr-stage.outputs.pr_number) }}
+      event_name: ${{ inputs.event_name }}
+      comment_body: ${{ github.event.comment.body || '' }}
+      bot_name: ${{ fromJSON(inputs.repo_vars).BOT_NAME || '' }}
+      repo_vars: ${{ inputs.repo_vars }}
+    secrets: inherit
+
+  review-task-breakdown:
+    name: "评审任务拆分"
+    needs: detect-pr-stage
+    if: needs.detect-pr-stage.outputs.stage == 'task-breakdown' && needs.detect-pr-stage.outputs.is_revise != 'true'
+    uses: ./.github/workflows/ai-review-task-breakdown.yml
+    with:
+      repository: ${{ github.repository }}
+      pr_number: ${{ fromJSON(needs.detect-pr-stage.outputs.pr_number) }}
+      event_name: ${{ inputs.event_name }}
+      comment_body: ${{ github.event.comment.body || '' }}
+      bot_name: ${{ fromJSON(inputs.repo_vars).BOT_NAME || '' }}
+      repo_vars: ${{ inputs.repo_vars }}
+    secrets: inherit
+
+  review-coding:
+    name: "评审编码"
+    needs: detect-pr-stage
+    if: needs.detect-pr-stage.outputs.stage == 'coding' && needs.detect-pr-stage.outputs.is_revise != 'true'
+    uses: ./.github/workflows/ai-review-coding.yml
+    with:
+      repository: ${{ github.repository }}
+      pr_number: ${{ fromJSON(needs.detect-pr-stage.outputs.pr_number) }}
+      event_name: ${{ inputs.event_name }}
+      comment_body: ${{ github.event.comment.body || '' }}
+      bot_name: ${{ fromJSON(inputs.repo_vars).BOT_NAME || '' }}
+      repo_vars: ${{ inputs.repo_vars }}
+    secrets: inherit
+
+  # ─────────────────── PR: Revise ───────────────────
+  revise-requirement:
+    name: "修订需求分析"
+    needs: detect-pr-stage
+    if: needs.detect-pr-stage.outputs.stage == 'requirement-analysis' && needs.detect-pr-stage.outputs.is_revise == 'true'
+    uses: ./.github/workflows/ai-revise-requirement-analysis.yml
+    with:
+      repository: ${{ github.repository }}
+      pr_number: ${{ fromJSON(needs.detect-pr-stage.outputs.pr_number) }}
+      comment_body: ${{ github.event.comment.body }}
+      bot_name: ${{ fromJSON(inputs.repo_vars).BOT_NAME || '' }}
+    secrets: inherit
+
+  revise-tech-design:
+    name: "修订技术设计"
+    needs: detect-pr-stage
+    if: needs.detect-pr-stage.outputs.stage == 'tech-design' && needs.detect-pr-stage.outputs.is_revise == 'true'
+    uses: ./.github/workflows/ai-revise-tech-design.yml
+    with:
+      repository: ${{ github.repository }}
+      pr_number: ${{ fromJSON(needs.detect-pr-stage.outputs.pr_number) }}
+      comment_body: ${{ github.event.comment.body }}
+      bot_name: ${{ fromJSON(inputs.repo_vars).BOT_NAME || '' }}
+    secrets: inherit
+
+  revise-task-breakdown:
+    name: "修订任务拆分"
+    needs: detect-pr-stage
+    if: needs.detect-pr-stage.outputs.stage == 'task-breakdown' && needs.detect-pr-stage.outputs.is_revise == 'true'
+    uses: ./.github/workflows/ai-revise-task-breakdown.yml
+    with:
+      repository: ${{ github.repository }}
+      pr_number: ${{ fromJSON(needs.detect-pr-stage.outputs.pr_number) }}
+      comment_body: ${{ github.event.comment.body }}
+      bot_name: ${{ fromJSON(inputs.repo_vars).BOT_NAME || '' }}
+    secrets: inherit
+
+  revise-coding:
+    name: "修订编码"
+    needs: detect-pr-stage
+    if: needs.detect-pr-stage.outputs.stage == 'coding' && needs.detect-pr-stage.outputs.is_revise == 'true'
+    uses: ./.github/workflows/ai-revise-coding.yml
+    with:
+      repository: ${{ github.repository }}
+      pr_number: ${{ fromJSON(needs.detect-pr-stage.outputs.pr_number) }}
+      comment_body: ${{ github.event.comment.body }}
+      bot_name: ${{ fromJSON(inputs.repo_vars).BOT_NAME || '' }}
+    secrets: inherit
+
+  # ─────────────────── Comment: Code2Spec (/spec-gen) ───────────────────
+  code2spec-comment-run:
+    name: "执行 Code2Spec (评论触发)"
+    needs: detect-pr-stage
+    if: needs.detect-pr-stage.outputs.stage == 'code2spec'
+    uses: ./.github/workflows/code2spec.yml
+    with:
+      caller_repo: ${{ github.repository }}
+      issue_number: ${{ needs.detect-pr-stage.outputs.issue_number }}
+      repo_ref: ${{ needs.detect-pr-stage.outputs.repo_ref }}
+    secrets: inherit
+
+# ═══════════════════════════════════════════════════════════════
+# ║                 生命周期事件                                  ║
+# ═══════════════════════════════════════════════════════════════
+
+  # ─────────────────── Issue 创建 → 功能分支 ───────────────────
+  issue-branch:
+    name: "创建功能分支"
+    if: inputs.event_name == 'issues' && github.event.action == 'opened'
+    uses: ./.github/workflows/script-issue-feature-branch.yml
+    with:
+      repository: ${{ github.repository }}
+      issue_number: ${{ github.event.issue.number }}
+      default_branch: ${{ github.event.repository.default_branch }}
+    secrets: inherit
+
+  # ─────────────────── PR 合并 → 标签更新 ───────────────────
+  label-update:
+    name: "自动标签更新"
+    if: inputs.event_name == 'pull_request_target' && github.event.action == 'closed'
+    uses: ./.github/workflows/script-auto-update-issue-label.yml
+    with:
+      repository: ${{ github.repository }}
+      pr_number: ${{ github.event.pull_request.number }}
+      pr_merged: true
+      pr_title: ${{ github.event.pull_request.title }}
+      pr_body: ${{ github.event.pull_request.body || '' }}
+    secrets: inherit

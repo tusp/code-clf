@@ -32,6 +32,7 @@ on:
 
 jobs:
   ai-initialize:
+    name: "AI 初始化"
     runs-on:
       group: ${{ inputs.runner_group }}
     timeout-minutes: ${{ inputs.timeout_minutes }}
