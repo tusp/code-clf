@@ -51,3 +51,12 @@ body:
       placeholder: "master"
     validations:
       required: false
+
+  - type: input
+    id: requirement_tester
+    attributes:
+      label: 需求测试负责人
+      description: 请输入需求测试负责人的99U工号，用于AI生成用例
+      placeholder: "99U工号"
+    validations:
+      required: false
