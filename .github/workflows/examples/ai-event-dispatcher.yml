@@ -65,7 +65,7 @@ permissions:
 jobs:
   route:
     name: "路由"
-    uses: ndhy-ai-coding/ai-coding-workflows/.github/workflows/ai-event-router.yml@feature/dispatcher
+    uses: ndhy-ai-coding/ai-coding-workflows/.github/workflows/ai-event-router.yml@master
     with:
       event_name: ${{ github.event_name }}
       repo_vars: ${{ toJSON(vars) }}
