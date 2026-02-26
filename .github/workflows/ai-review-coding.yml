@@ -51,7 +51,6 @@ jobs:
   ai-review:
     runs-on:
       group: ai-coding-group
-    timeout-minutes: 30
     outputs:
       final_message: ${{ steps.aggregate_feedback.outputs.final_message }}
       pr_number: ${{ steps.pr_context.outputs.pr_number }}

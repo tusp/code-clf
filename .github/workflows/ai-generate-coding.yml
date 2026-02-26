@@ -40,7 +40,6 @@ jobs:
   coding-implementation:
     runs-on:
       group: ai-coding-group
-    timeout-minutes: 30
     steps:
       - name: Detect main branch
         id: detect_main_branch
