@@ -1,0 +1,72 @@
+name: AI Workflow Dispatcher
+
+run-name: >-
+  ${{
+    github.event_name == 'issues' && github.event.action == 'labeled'
+      && format('[Issue #{0}] 打标签 {1} - {2}', github.event.issue.number, github.event.label.name, github.event.issue.title)
+    || github.event_name == 'issues' && github.event.action == 'opened'
+      && format('[Issue #{0}] 新建 - {1}', github.event.issue.number, github.event.issue.title)
+    || github.event_name == 'issues' && github.event.action == 'closed'
+      && format('[Issue #{0}] 关闭 - {1}', github.event.issue.number, github.event.issue.title)
+    || github.event_name == 'issues' && github.event.action == 'reopened'
+      && format('[Issue #{0}] 重开 - {1}', github.event.issue.number, github.event.issue.title)
+    || github.event_name == 'issues' && github.event.action == 'assigned'
+      && format('[Issue #{0}] 分配 - {1}', github.event.issue.number, github.event.issue.title)
+    || github.event_name == 'issues'
+      && format('[Issue #{0}] {1} - {2}', github.event.issue.number, github.event.action, github.event.issue.title)
+    || github.event_name == 'pull_request' && github.event.action == 'opened'
+      && format('[PR #{0}] 新建 - {1}', github.event.pull_request.number, github.event.pull_request.title)
+    || github.event_name == 'pull_request' && github.event.action == 'synchronize'
+      && format('[PR #{0}] 推送 - {1}', github.event.pull_request.number, github.event.pull_request.title)
+    || github.event_name == 'pull_request' && github.event.action == 'closed'
+      && format('[PR #{0}] 关闭 - {1}', github.event.pull_request.number, github.event.pull_request.title)
+    || github.event_name == 'pull_request'
+      && format('[PR #{0}] {1} - {2}', github.event.pull_request.number, github.event.action, github.event.pull_request.title)
+    || github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.action == 'created'
+      && format('[PR #{0}] 评论 - {1}', github.event.issue.number, github.event.issue.title)
+    || github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.action == 'edited'
+      && format('[PR #{0}] 编辑评论 - {1}', github.event.issue.number, github.event.issue.title)
+    || github.event_name == 'issue_comment' && github.event.action == 'created'
+      && format('[Issue #{0}] 评论 - {1}', github.event.issue.number, github.event.issue.title)
+    || github.event_name == 'issue_comment' && github.event.action == 'edited'
+      && format('[Issue #{0}] 编辑评论 - {1}', github.event.issue.number, github.event.issue.title)
+    || github.event_name == 'pull_request_target'
+      && format('[PR #{0}] 合并 - {1}', github.event.pull_request.number, github.event.pull_request.title)
+    || github.event_name == 'pull_request_review'
+      && format('[PR #{0}] Review - {1}', github.event.pull_request.number, github.event.pull_request.title)
+    || format('{0}:{1}', github.event_name, github.event.action)
+  }}
+
+# ╔══════════════════════════════════════════════════════════════╗
+# ║  此文件仅做事件监听与透传，无任何路由逻辑。                        ║
+# ║  所有处理逻辑在 repo2 的 ai-event-router.yml 中。              ║
+# ║  仅当需要监听新的 GitHub 事件类型时才需修改 on 部分。              ║
+# ╚══════════════════════════════════════════════════════════════╝
+
+on:
+  issues:
+    types: [opened, labeled, closed, reopened, assigned, edited]
+  pull_request:
+    types: [opened, synchronize, closed, reopened, labeled, ready_for_review]
+  issue_comment:
+    types: [created, edited]
+  pull_request_target:
+    types: [closed]
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  id-token: write
+  issues: write
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  route:
+    name: "路由"
+    uses: ndhy-ai-coding/ai-coding-workflows/.github/workflows/ai-event-router.yml@feature/dispatcher
+    with:
+      event_name: ${{ github.event_name }}
+      repo_vars: ${{ toJSON(vars) }}
+    secrets: inherit
