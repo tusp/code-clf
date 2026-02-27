@@ -236,15 +236,21 @@ jobs:
             5. Analyze each review comment and plan the revision approach.
             6. Execute revisions, ensuring each change corresponds to a specific review comment.
 
-            **Phase 3: Commit Changes**
+            **Phase 3: Update Delta Specification**
 
-            7. Use git tool to commit the revisions with the following commit message format:
+            7. After code revisions are complete, check if `.sdd/specs/delta/${{ steps.pr_details.outputs.issue_number }}/delta.yaml` exists.
+               - If it exists: Update it to reflect the changes made in Phase 2.
+               - If it does not exist: Create it summarizing the code changes made. Follow `.schemas/delta.schema.json` if available.
+
+            **Phase 4: Commit Changes**
+
+            8. Use git tool to commit the revisions with the following commit message format:
 
             ```
             fix: modify coding for issue ${{ steps.pr_details.outputs.issue_number }}
             ```
 
-            8. Use the `git` tool to push your changes.
+            9. Use the `git` tool to push your changes.
 
             </workflow>
           claude_args: |

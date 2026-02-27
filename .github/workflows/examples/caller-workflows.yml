@@ -12,7 +12,7 @@
 # - AI_PROXY_GATEWAY_URL: AI 代理网关 URL
 # - OPENAI_API_KEY: OpenAI API 密钥（用于评审）
 # - GEMINI_API_KEY: Gemini API 密钥（用于评审）
-# - PAT_TOKEN: 具有 repo 权限的 Personal Access Token
+# - PAT_TOKEN: 具有 repo 权限的 Personal Access Token（也用于 GH_PAT 下载 JSON Schema）
 #
 # 必需的 Repository Variables:
 # - BOT_NAME: 机器人名称（用于评论前缀）
@@ -74,6 +74,7 @@ jobs:
       CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
+      GH_PAT: ${{ secrets.PAT_TOKEN }}
 
 # -----------------------------------------------------------------------------
 # 文件 3: ai-task-breakdown-trigger.yml
@@ -100,6 +101,7 @@ jobs:
       CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
+      GH_PAT: ${{ secrets.PAT_TOKEN }}
 
 # -----------------------------------------------------------------------------
 # 文件 4: ai-coding-trigger.yml
@@ -126,6 +128,34 @@ jobs:
       CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
+      GH_PAT: ${{ secrets.PAT_TOKEN }}
+
+# -----------------------------------------------------------------------------
+# 文件 4.5: ai-archive-merge-trigger.yml
+# 触发条件: Issue 添加 ai-archive-merge 标签时
+# -----------------------------------------------------------------------------
+name: AI 归档合并触发器
+
+on:
+  issues:
+    types: [labeled]
+
+jobs:
+  call-archive-merge:
+    if: >-
+      github.event.issue != null &&
+      contains(github.event.issue.labels.*.name, 'ai-archive-merge') &&
+      github.event.issue.state == 'open'
+    uses: AICT-PoC/ai-coding-repo-template/.github/workflows/ai-archive-merge.yml@main
+    with:
+      repository: ${{ github.repository }}
+      issue_number: ${{ github.event.issue.number }}
+      main_branch: main
+    secrets:
+      CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
+      GH_PAT: ${{ secrets.PAT_TOKEN }}
 
 # -----------------------------------------------------------------------------
 # 文件 5: ai-pr-review-trigger.yml

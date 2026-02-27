@@ -276,10 +276,12 @@ jobs:
             </context>
 
             <document_structure>
-            The Tasks Document follows this format:
-            - Header: "# 任务拆分文档" with timestamp and linked issue
-            - Section "## 任务": Checklist items formatted as "- [ ] T00X [前端|后端|测试|运维] [任务描述]"
-            - Section "## 待澄清问题": Clarification items with status (待回复 / answered)
+            The task breakdown specification is a YAML file (`.sdd/specs/delta/{N}/tasks.yaml`) that should follow `.schemas/tasks.schema.json` if available. Key sections include:
+            - metadata (timestamp, issue_number, feature, related_specs)
+            - tasks: list of task objects with id (T001 format), type (frontend/backend/testing/devops), description, deliverable, dependencies, status
+            - open_questions: list of questions with status (pending/resolved)
+
+            If `.schemas/tasks.schema.json` exists in the repository, verify that the YAML document conforms to the JSON Schema structure.
             </document_structure>
 
             <task>

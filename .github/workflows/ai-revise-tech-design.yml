@@ -205,7 +205,7 @@ jobs:
             </target_branch>
 
             <target_document_path>
-            docs/tech-design/issue-${{ steps.pr_details.outputs.issue_number }}.md
+            .sdd/specs/delta/${{ steps.pr_details.outputs.issue_number }}/tech.yaml
             </target_document_path>
 
             </context>
@@ -258,7 +258,7 @@ jobs:
 
             2. Use the git tool to commit changes with the following commit message format:
                ```
-               docs: modify tech design for issue ${{ steps.pr_details.outputs.issue_number }}
+               docs: modify tech specification for issue ${{ steps.pr_details.outputs.issue_number }}
                ```
 
             3. Use the `git` tool to push your changes.

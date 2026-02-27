@@ -276,14 +276,18 @@ jobs:
             **PR Body**: ${{ steps.pr_context.outputs.pr_body }}
 
             # Document Template Reference
-            The technical design document should follow this structure:
-            - 依赖库变更 (Dependency changes)
-            - 数据模型变更 (Data model changes: classes, database schema)
-            - API 变更 (API changes)
-            - 核心功能设计 (Core feature design with sequence diagrams, failure handling, code change estimates)
-            - 非功能考量 (Non-functional requirements: performance, security, compatibility, scalability, observability)
-            - 关键决策记录 (Key decision records with alternatives and rationale)
-            - 待澄清问题 (Open questions)
+            The technical specification is a YAML file (`.sdd/specs/delta/{N}/tech.yaml`) that should follow `.schemas/tech.schema.json` if available. Key sections include:
+            - metadata (timestamp, issue_number, feature, related_specs)
+            - dependencies (dependency changes: add/upgrade/remove)
+            - data_model (class_changes, database_changes)
+            - api_changes (API endpoint changes with request/response formats)
+            - core_design (features with sequence_diagram, failure_handling, code_change_assessment)
+            - non_functional (performance, security, compatibility, scalability, observability)
+            - key_decisions (decisions with alternatives, chosen, rationale)
+            - open_questions (questions with status pending/resolved)
+
+            # Schema Compliance
+            If `.schemas/tech.schema.json` exists in the repository, verify that the YAML document conforms to the JSON Schema structure.
 
             # Task
             1. **Completeness**: Are all required sections present and adequately filled? (Mark "无" sections as acceptable if genuinely not applicable)
@@ -356,15 +360,17 @@ jobs:
             </constraints>
 
             <document_template_reference>
-            The technical design document follows this structure for reference:
-            - 技术设计文档 header with timestamp and issue link
-            - 依赖库变更
-            - 数据模型变更 (类变更, 数据库结构变更)
-            - API 变更
-            - 核心功能设计 (with Mermaid sequence diagrams, failure handling, code change assessment)
-            - 非功能考量 (性能, 安全, 兼容, 可扩展性, 可观测性)
-            - 关键决策记录 (备选方案, 最终选择, 决策依据)
-            - 待澄清问题
+            The technical specification is a YAML file (`.sdd/specs/delta/{N}/tech.yaml`) that should follow `.schemas/tech.schema.json` if available. Key sections include:
+            - metadata (timestamp, issue_number, feature, related_specs)
+            - dependencies (dependency changes: add/upgrade/remove)
+            - data_model (class_changes, database_changes)
+            - api_changes (API endpoint changes with request/response formats)
+            - core_design (features with sequence_diagram, failure_handling, code_change_assessment)
+            - non_functional (performance, security, compatibility, scalability, observability)
+            - key_decisions (decisions with alternatives, chosen, rationale)
+            - open_questions (questions with status pending/resolved)
+
+            If `.schemas/tech.schema.json` exists in the repository, verify that the YAML document conforms to the JSON Schema structure.
             </document_template_reference>
 
             <task>

@@ -1,0 +1,376 @@
+name: Step 5-1 AI 归档合并 (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      repository:
+        type: string
+        required: true
+        description: "Caller repo full name, e.g. org/repo"
+      issue_number:
+        type: number
+        required: true
+        description: "Issue number in caller repo"
+      main_branch:
+        type: string
+        required: false
+        default: ""
+        description: "Fallback main branch name. Priority: 1) issue body 2) this input 3) default 'main'"
+    secrets:
+      CALLER_GITHUB_TOKEN:
+        required: true
+      ANTHROPIC_API_KEY:
+        required: true
+      AI_PROXY_GATEWAY_URL:
+        required: true
+      GH_PAT:
+        required: true
+
+permissions:
+  id-token: write
+  issues: write
+  contents: write
+  pull-requests: write
+
+jobs:
+  archive-merge:
+    runs-on:
+      group: ai-coding-group
+    timeout-minutes: 30
+    steps:
+      - name: Detect main branch
+        id: detect_main_branch
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+          script: |
+            const inputMainBranch = '${{ inputs.main_branch }}';
+            const [owner, repo] = '${{ inputs.repository }}'.split('/');
+            const issueNumber = ${{ inputs.issue_number }};
+
+            // 优先从 issue body 解析
+            try {
+              const { data: issue } = await github.rest.issues.get({
+                owner,
+                repo,
+                issue_number: issueNumber
+              });
+
+              const body = issue.body || '';
+              const match = body.match(/### 主分支\s*\n\n([^\n]+)/i);
+
+              if (match && match[1].trim()) {
+                const mainBranch = match[1].trim();
+                // 忽略 GitHub Issue 表单未填写时的默认值
+                if (mainBranch !== '_No response_') {
+                  core.setOutput('main_branch', mainBranch);
+                  core.info(`Using main_branch from issue body: ${mainBranch}`);
+                  return;
+                }
+              }
+            } catch (error) {
+              core.warning(`Failed to fetch issue: ${error.message}`);
+            }
+
+            // 其次使用 caller 传入的值
+            if (inputMainBranch) {
+              core.setOutput('main_branch', inputMainBranch);
+              core.info(`Using main_branch from workflow input: ${inputMainBranch}`);
+              return;
+            }
+
+            // 默认使用 main
+            core.setOutput('main_branch', 'main');
+            core.info(`Using default main_branch: main`);
+
+      - name: Ensure Issue Branch Exists
+        id: ensure_branches
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+          script: |
+            const issueNumber = ${{ inputs.issue_number }};
+            const [owner, repo] = "${{ inputs.repository }}".split("/");
+
+            const mainBranch = '${{ steps.detect_main_branch.outputs.main_branch }}';
+            const issueBranch = `feature/issue-${issueNumber}`;
+
+            async function getRef(branch) {
+              return github.rest.git.getRef({
+                owner,
+                repo,
+                ref: `heads/${branch}`,
+              });
+            }
+
+            async function ensureBranch(branch, baseSha) {
+              try {
+                const ref = await getRef(branch);
+                core.info(`Branch ${branch} already exists at ${ref.data.object.sha}`);
+                return ref.data.object.sha;
+              } catch (error) {
+                if (error.status === 404) {
+                  core.info(`Creating branch ${branch} from ${baseSha}`);
+                  await github.rest.git.createRef({
+                    owner,
+                    repo,
+                    ref: `refs/heads/${branch}`,
+                    sha: baseSha,
+                  });
+                  const createdRef = await getRef(branch);
+                  core.info(`Branch ${branch} created at ${createdRef.data.object.sha}`);
+                  return createdRef.data.object.sha;
+                }
+                throw error;
+              }
+            }
+
+            const mainRef = await getRef(mainBranch);
+            const mainSha = mainRef.data.object.sha;
+            core.info(`Main branch ${mainBranch} at ${mainSha}`);
+
+            await ensureBranch(issueBranch, mainSha);
+
+            core.setOutput('issue_branch', issueBranch);
+
+      - name: Checkout Feature Branch
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository }}
+          ref: ${{ steps.ensure_branches.outputs.issue_branch }}
+          fetch-depth: 0
+          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+
+      - name: Download schemas from aict-spec-schema
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          if [ -d ".schemas" ]; then
+            echo "ℹ️ .schemas/ already exists in repo, skipping download"
+          else
+            echo "📥 Downloading schemas from ndhy-ai-coding/aict-spec-schema..."
+
+            git clone --depth 1 --filter=blob:none --sparse \
+              https://x-access-token:${GH_TOKEN}@github.com/ndhy-ai-coding/aict-spec-schema.git \
+              _schema_repo
+
+            cd _schema_repo
+            git sparse-checkout set .schemas
+            cd ..
+
+            if [ -d "_schema_repo/.schemas" ]; then
+              cp -r _schema_repo/.schemas .schemas
+              echo "✅ Downloaded schemas successfully"
+              ls -la .schemas/
+            else
+              echo "⚠️ Failed to download schemas - .schemas directory not found, continuing without schemas"
+            fi
+
+            rm -rf _schema_repo
+          fi
+
+      - name: Archive & Merge
+        id: archive_merge
+        uses: anthropics/claude-code-action@v1.0.36
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          settings: |
+            {
+              "env": {
+                "ANTHROPIC_BASE_URL": "${{ secrets.AI_PROXY_GATEWAY_URL }}",
+                "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": 1,
+                "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-5-20251101",
+                "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-opus-4-5-20251101",
+                "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-opus-4-5-20251101"
+              }
+            }
+          track_progress: true
+          show_full_output: true
+          base_branch: "${{ steps.detect_main_branch.outputs.main_branch }}"
+          branch_name_template: "auto/archive-issue-${{ inputs.issue_number }}"
+          prompt: |
+            <role>
+            You are a DevOps Automation Agent specialized in documentation archiving and specification management. You execute structured archive-and-merge workflows for project specifications with precision and schema compliance.
+            </role>
+
+            <context>
+            **Repository Structure:**
+            ```
+            .sdd/specs/
+            ├── delta/{issue_number}/          # Incremental changes for current issue
+            │   ├── biz.yaml                   # Business specification changes
+            │   ├── tech.yaml                  # Technical specification changes
+            │   ├── tasks.yaml                 # Task breakdown
+            │   └── delta.yaml                 # Delta manifest with affected features
+            ├── archive/{issue_number}/        # Permanent archive for completed issues
+            ├── features/{feature_name}/       # Consolidated per-feature specifications
+            │   ├── biz.yaml
+            │   └── tech.yaml
+            .schemas/
+            ├── biz.schema.json                # JSON Schema for biz.yaml structure
+            ├── tech.schema.json               # JSON Schema for tech.yaml structure
+            └── delta.schema.json              # JSON Schema for delta.yaml structure
+            ```
+
+            **Current Workflow Context:**
+            - Issue number: `${{ inputs.issue_number }}`
+            - Source branch: `feature/issue-${{ inputs.issue_number }}`
+            - Target branch: `${{ steps.detect_main_branch.outputs.main_branch }}`
+
+            **Key Rule — Feature Identification:**
+            Feature names (e.g., `feature-x`, `feature-y`) are parsed directly from fields within `delta.yaml`. You must read and parse delta.yaml to identify which features are affected by this issue.
+            </context>
+
+            <task>
+            Execute the following three-phase workflow sequentially:
+
+            ---
+
+            ### Phase 1: Archive Delta Specifications
+
+            **Objective:** Preserve the current issue's specification changes in the archive.
+
+            **Steps:**
+            1. Read all files from `.sdd/specs/delta/${{ inputs.issue_number }}/`
+            2. Copy each file to `.sdd/specs/archive/${{ inputs.issue_number }}/`:
+              - `biz.yaml` → archived
+              - `tech.yaml` → archived
+              - `tasks.yaml` → archived
+              - `delta.yaml` → archived
+            3. Verify archive integrity (all files present and valid YAML)
+
+            ---
+
+            ### Phase 2: Consolidate Feature Specifications
+
+            **Objective:** Sync feature-level specifications with the latest changes.
+
+            **Prerequisite:**
+            - Read `.schemas/biz.schema.json` and `.schemas/tech.schema.json` to understand the YAML structure and field semantics
+            - Parse `.sdd/specs/archive/${{ inputs.issue_number }}/delta.yaml` to extract the list of affected features
+
+            **For each affected feature identified in delta.yaml:**
+
+            **Branch A — Feature directory does NOT exist** (`.sdd/specs/features/{feature_name}/` is missing):
+            1. Create directory `.sdd/specs/features/{feature_name}/`
+            2. **Generate `biz.yaml`:**
+              - Extract relevant business specifications from the archived delta's biz.yaml
+              - Analyze current codebase to capture complete business context for this feature
+              - Structure output according to `.schemas/biz.schema.json`
+            3. **Generate `tech.yaml`:**
+              - Extract relevant technical specifications from the archived delta's tech.yaml
+              - Analyze current codebase implementation details for this feature
+              - Structure output according to `.schemas/tech.schema.json`
+
+            **Branch B — Feature directory EXISTS:**
+            1. Read existing `.sdd/specs/features/{feature_name}/biz.yaml` and `tech.yaml`
+            2. **Perform intelligent merge** (see merge strategy below)
+            3. Write merged results back to the feature directory
+
+            ---
+
+            ### Phase 3: Create Pull Request
+
+            **Objective:** Submit all changes for review and integration.
+
+            **Steps:**
+            1. Stage all modified/created files
+            2. Commit with message format:
+              ```
+              docs: archive issue #${{ inputs.issue_number }} and consolidate feature specs
+
+              - Archived: .sdd/specs/delta → .sdd/specs/archive
+              - Features updated: {list of feature names}
+              ```
+            3. Push to `auto/archive-issue-${{ inputs.issue_number }}`
+            4. Create PR to `${{ steps.detect_main_branch.outputs.main_branch }}` branch:
+              - **Title:** `[Specs] Archive and consolidate issue #${{ inputs.issue_number }}`
+              - **Body:** Include:
+                - Summary of archived files
+                - List of features created/updated
+                - Brief description of changes per feature
+
+            </task>
+
+            <merge_strategy>
+            When merging delta changes into existing feature specifications, apply **intelligent merge**:
+
+            1. **Schema-Aware Merging:**
+              - Use the JSON Schema to understand field hierarchy and semantics
+              - Identify which fields are arrays (append/dedupe), objects (recursive merge), or scalars (replace)
+
+            2. **Field-Level Rules:**
+              - **Arrays** (e.g., requirements, tasks, endpoints): Merge by unique identifier; add new items, update existing items with matching IDs
+              - **Objects** (e.g., nested configurations): Recursively merge, preserving unchanged nested fields
+              - **Scalars** (e.g., version, status, description): Replace with new value from delta if present
+
+            3. **Conflict Resolution:**
+              - Delta specification takes precedence for fields explicitly modified
+              - Preserve existing content for fields not mentioned in delta
+              - Maintain all metadata (timestamps, authors) appropriately
+
+            4. **Validation:**
+              - After merge, validate the result against the corresponding JSON Schema
+              - Preserve YAML formatting, comments, and field ordering where possible
+            </merge_strategy>
+
+            <constraints>
+            - MUST read JSON Schemas before processing YAML files to ensure structural compliance
+            - MUST parse delta.yaml to identify features — do not assume or hardcode feature names
+            - DO NOT delete source files in `.sdd/specs/delta/` — archive is a copy operation
+            - MUST validate all generated/merged YAML against schemas before writing
+            - If any file operation fails, log the error with context and continue with remaining operations
+            - Maintain idempotency: running this workflow twice should produce the same result
+            </constraints>
+
+            <output_format>
+            Structure your response as follows:
+
+            ## Execution Log
+
+            ### Phase 1: Archive
+            - **Files archived:** [list]
+            - **Status:** Success/Failed
+            - **Notes:** [any issues encountered]
+
+            ### Phase 2: Feature Consolidation
+            For each feature:
+            - **Feature:** `{feature_name}`
+            - **Action:** Created / Updated
+            - **Files modified:** [list]
+            - **Merge summary:** [brief description of what changed]
+
+            ### Phase 3: Pull Request
+            - **Commit SHA:** [hash]
+            - **PR Number:** [number]
+            - **PR URL:** [url]
+            - **Status:** Success/Failed
+
+            ## Summary
+            - Total files archived: X
+            - Features created: X
+            - Features updated: X
+            - PR ready for review: Yes/No
+            </output_format>
+
+            <execution_instructions>
+            Follow this reasoning process:
+
+            1. **Preparation:**
+              - Read `.schemas/biz.schema.json`, `.schemas/tech.schema.json`, `.schemas/delta.schema.json`
+              - Read `.sdd/specs/delta/${{ inputs.issue_number }}/delta.yaml`
+              - Extract and list all affected feature names
+
+            2. **Plan:** Before executing each phase, briefly state what you will do
+
+            3. **Execute:** Perform operations phase by phase, verifying results before proceeding
+
+            4. **Validate:** After file modifications, confirm schema compliance
+
+            5. **Report:** Provide structured output per the format above
+
+            If you encounter ambiguity in delta.yaml structure or merge logic, state your interpretation explicitly and proceed.
+            </execution_instructions>
+          claude_args: |
+            --model "claude-opus-4-5-20251101"
+            --allowedTools "Read,Write,Edit,Bash(git:*),Bash(gh pr:*),Bash(gh api:*),Bash(date),Bash(test:*),Bash(mkdir:*),Task"

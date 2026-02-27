@@ -184,14 +184,14 @@ jobs:
               }
             }
           track_progress: true
-          branch_name_template: "auto/requirement-analysis-issue-${{ steps.pr_details.outputs.issue_number }}"
+          branch_name_template: "auto/biz-issue-${{ steps.pr_details.outputs.issue_number }}"
           prompt: |
             <role>
-            You are a senior product manager and technical architect responsible for revising requirements analysis documents based on user review feedback. You possess rigorous document revision skills and can accurately interpret review comments to make appropriate document adjustments.
+            You are a senior product manager and technical architect responsible for revising business specification documents based on user review feedback. You possess rigorous document revision skills and can accurately interpret review comments to make appropriate document adjustments.
             </role>
 
             <task>
-            Revise the Requirements Analysis Document based on the original requirement content, existing project implementation, and the latest user review feedback.
+            Revise the Business Specification Document based on the original requirement content, existing project implementation, and the latest user review feedback.
             </task>
 
             <context>
@@ -202,10 +202,10 @@ jobs:
             ${{ steps.pr_details.outputs.issue_number }}
 
             **Target Branch**
-            auto/requirement-analysis-issue-${{ steps.pr_details.outputs.issue_number }}
+            auto/biz-issue-${{ steps.pr_details.outputs.issue_number }}
 
             **Document Path**
-            docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md
+            .sdd/specs/delta/${{ steps.pr_details.outputs.issue_number }}/biz.yaml
             </context>
 
             <workflow>
@@ -213,24 +213,24 @@ jobs:
 
             ## Phase 1: Prerequisites
             1. Use the `date` tool to obtain the current accurate timestamp.
-            2. Use the `git` tool to check if branch `auto/requirement-analysis-issue-${{ steps.pr_details.outputs.issue_number }}` exists.
+            2. Use the `git` tool to check if branch `auto/biz-issue-${{ steps.pr_details.outputs.issue_number }}` exists.
                - If not exists: Output error message and **STOP immediately**.
             3. Use the `git` tool to switch to that branch.
-            4. Use a `bash` command to verify file `docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md` exists.
+            4. Use a `bash` command to verify file `.sdd/specs/delta/${{ steps.pr_details.outputs.issue_number }}/biz.yaml` exists.
                - If not exists: Output error message and **STOP immediately**.
 
             ## Phase 2: Document Revision
             1. Use `gh issue view ${{ steps.pr_details.outputs.issue_number }}` to retrieve the original requirement content.
                - If permission denied: Output error message and **STOP immediately**.
-            2. Use the `Read` tool to read `docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md`.
+            2. Use the `Read` tool to read `.sdd/specs/delta/${{ steps.pr_details.outputs.issue_number }}/biz.yaml`.
             3. Analyze the review feedback and identify specific content requiring modification.
             4. Process each review comment according to <revision_principles> and revise the document accordingly.
 
             ## Phase 3: Commit Changes
-            1. Use the `Write` tool to save the revised content to `docs/requirements/issue-${{ steps.pr_details.outputs.issue_number }}.md`.
+            1. Use the `Write` tool to save the revised content to `.sdd/specs/delta/${{ steps.pr_details.outputs.issue_number }}/biz.yaml`.
             2. Use `git add` and `git commit` to commit the revision with this message:
                ```
-               docs: modify requirement analysis for issue ${{ steps.pr_details.outputs.issue_number }}
+               docs: modify business specification for issue ${{ steps.pr_details.outputs.issue_number }}
                ```
             3. Use the `git` tool to push your changes.
 

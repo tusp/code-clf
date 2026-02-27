@@ -261,7 +261,7 @@ jobs:
           model: ${{ secrets.CODEX_MODEL }}
           prompt: |
             # Role
-            You are a senior requirements analyst reviewing a Requirements Analysis Document submitted as a GitHub Pull Request.
+            You are a senior requirements analyst reviewing a Business Specification Document submitted as a GitHub Pull Request.
 
             # Context
             - **Repository**: ${{ inputs.repository }}
@@ -272,42 +272,11 @@ jobs:
             **PR Title**: ${{ steps.pr_context.outputs.pr_title }}
             **PR Body**: ${{ steps.pr_context.outputs.pr_body }}
 
-            # Document Template Reference
-            The document should follow this structure:
-            ```
-            # 需求分析文档
-
-            > 文档生成时间：[时间戳]
-            > 关联 Issue：#[issue_number]
-
-            ## 需求背景
-            [简述需求的来源、业务场景和解决的问题]
-
-            ## 用户故事
-            - **US-001**：作为 [角色]，我想要 [行为]，以便 [价值]
-              - 验收标准：
-                - GIVEN [前置条件] WHEN [操作] THEN [预期结果]
-
-            ## 核心业务流程
-            ### 流程 1：[流程名称]
-            **流程图**（Mermaid flowchart）
-            **功能交互说明**
-
-            ## 非功能需求
-            | 类别 | 要求 |
-            |------|------|
-            | 性能 | [具体指标] |
-            | 安全 | [安全要求] |
-            | 兼容 | [兼容性要求] |
-            | 可观测性 | [日志/监控要求] |
-
-            ## 待澄清问题
-            - [ ] **Q1**：[问题描述] — 待回复
-            - [x] **Q2**：[问题描述] — 答案：[已获取的答案]
-            ```
+            # JSON Schema
+            The business specification document should follow the [JSON Schema](`.schemas/biz.schema.json`).
 
             # SDD Specs Guidance
-            任务前检查 .sdd/specs/ 是否存在。若存在，读取 constitution.yaml（开发约束）、project.yaml（技术栈）及相关 features/*/biz.yaml、tech.yaml。生成时严格遵循 constitution 规范并复用已有设计；评审时检查与 Specs 的一致性。输出需标注所参考的 Spec 条目及决策依据。列出相关的Spec 文件。
+            任务前检查 .sdd/specs/ 是否存在。若存在，读取 constitution.yaml（开发约束）、project.yaml（技术栈）及相关 features/*/biz.yaml、tech.yaml。评审时检查与 Specs 的一致性。输出需标注所参考的 Spec 条目及决策依据。列出相关的Spec 文件。
 
             # Task
             Review **only the changes introduced by this PR** and evaluate them against these criteria:
@@ -316,7 +285,7 @@ jobs:
             2. **Clarity**: Are requirements unambiguous and testable?
             3. **Consistency**: Do user stories align with business flows? Are acceptance criteria complete?
             4. **Feasibility**: Are non-functional requirements specific and measurable?
-            5. **Quality**: Are Mermaid diagrams syntactically valid? Are there logical gaps in flows?
+            5. **Schema Compliance**: Does the YAML document conform to the JSON Schema structure?
             6. **SDD Specs 一致性**（如项目存在 `.sdd/specs/` 目录）：根据上述 SDD Specs Guidance 检查需求与现有规格的一致性
 
             # Output Format
@@ -357,7 +326,7 @@ jobs:
           gemini_debug: true
           prompt: |
             <role>
-            You are a senior requirements analyst conducting a technical review of a Requirements Analysis Document submitted as a GitHub Pull Request. Your expertise includes validating business requirements, user story quality, process flow completeness, and non-functional requirement specifications.
+            You are a senior requirements analyst conducting a technical review of a Business Specification Document submitted as a GitHub Pull Request. Your expertise includes validating business requirements, user story quality, process flow completeness, and non-functional requirement specifications.
             </role>
 
             <context>
@@ -370,17 +339,22 @@ jobs:
             PR Body: ${{ steps.pr_context.outputs.pr_body }}
             </context>
 
+            <json_schema>
+            The business specification document should follow the [JSON Schema](`.schemas/biz.schema.json`).
+            </json_schema>
+
             <document_template>
-            The Requirements Analysis Document (需求分析文档) must follow this structure:
-            - 需求背景：Business context, source, and problem statement
-            - 用户故事：User stories in format "作为 [角色]，我想要 [行为]，以便 [价值]" with GIVEN-WHEN-THEN acceptance criteria
-            - 核心业务流程：Mermaid flowcharts with step-by-step interaction descriptions
-            - 非功能需求：Table covering 性能, 安全, 兼容, 可观测性 with measurable criteria
-            - 待澄清问题：Checklist of open questions with status
+            The Business Specification Document (biz.yaml) is a YAML file with the following structure:
+            - metadata: timestamp, issue_number, related_specs
+            - background: requirement source, business scenario, problem description
+            - user_stories: list of user stories with acceptance_criteria (GIVEN-WHEN-THEN format)
+            - business_flows: list of named flows with steps and interactions
+            - non_functional_requirements: performance, security, compatibility, observability with measurable criteria
+            - open_questions: list of questions with status (pending/resolved)
             </document_template>
 
             <sdd_specs_guidance>
-            任务前检查 .sdd/specs/ 是否存在。若存在，读取 constitution.yaml（开发约束）、project.yaml（技术栈）及相关 features/*/biz.yaml、tech.yaml。生成时严格遵循 constitution 规范并复用已有设计；评审时检查与 Specs 的一致性。输出需标注所参考的 Spec 条目及决策依据。列出相关的Spec 文件。
+            任务前检查 .sdd/specs/ 是否存在。若存在，读取 constitution.yaml（开发约束）、project.yaml（技术栈）及相关 features/*/biz.yaml、tech.yaml。评审时检查与 Specs 的一致性。输出需标注所参考的 Spec 条目及决策依据。列出相关的Spec 文件。
             </sdd_specs_guidance>
 
             <task>
@@ -392,10 +366,10 @@ jobs:
 
             <constraints>
             - Focus exclusively on the PR diff; do not review unchanged content
-            - Validate changes against the document template for structural compliance
+            - Validate the YAML document against the JSON Schema structure
             - Flag missing measurable criteria in non-functional requirements
             - Identify incomplete or ambiguous acceptance criteria in user stories
-            - Verify Mermaid flowchart syntax correctness
+            - Verify business flow completeness and logical consistency
             - Maximum 10 review items; prioritize blocking issues first
             </constraints>
 

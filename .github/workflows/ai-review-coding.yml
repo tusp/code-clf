@@ -273,6 +273,7 @@ jobs:
             - Test coverage: existing tests updated, new tests added, commands executed, and any missing validation steps.
             - Security, performance, observability, and maintainability impacts.
             - Documentation or configuration updates required to operate the feature.
+            - Delta specification: Check if `.sdd/specs/delta/{N}/delta.yaml` exists and accurately reflects the code changes made. Verify it captures files modified, implementation decisions, and any deviations from the technical specification.
 
             Provide precise, actionable feedback referencing specific files and line ranges. Call out blocking issues, high-risk assumptions, or missing work that prevents merge readiness.
             Start your review comment with "@${{ inputs.bot_name }} " and do not append any signature or trailing name.
@@ -306,6 +307,7 @@ jobs:
 
             Review ONLY the implementation changes introduced by this PR for the ai-coding stage.
             Concentrate on correctness, regression risks, alignment with prior design artifacts, test coverage, security/performance/observability impacts, and documentation/config requirements.
+            Also verify that `.sdd/specs/delta/{N}/delta.yaml` exists and accurately summarizes the code changes, implementation decisions, and any deviations from the technical specification.
             Provide concrete suggestions referencing files and line ranges. Flag blockers or follow-ups explicitly.
             Start your response with "@${{ inputs.bot_name }} " and reply in Chinese.
 

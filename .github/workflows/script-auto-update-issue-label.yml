@@ -107,6 +107,11 @@ jobs:
                   from: 'ai-task-breakdown',
                   to: 'ai-coding',
                   note: '下一阶段：编码实施'
+                },
+                {
+                  from: 'ai-coding',
+                  to: 'ai-archive-merge',
+                  note: '下一阶段：归档合并'
                 }
               ];
 

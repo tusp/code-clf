@@ -205,7 +205,7 @@ jobs:
             auto/tasks-issue-${{ steps.pr_details.outputs.issue_number }}
 
             Target Document Path:
-            docs/tasks/issue-${{ steps.pr_details.outputs.issue_number }}.md
+            .sdd/specs/delta/${{ steps.pr_details.outputs.issue_number }}/tasks.yaml
             </context>
 
             <workflow>
@@ -245,7 +245,7 @@ jobs:
 
             2. Use the git tool to commit changes with the following commit message format:
                ```
-               docs: modify tasks for issue ${{ steps.pr_details.outputs.issue_number }}
+               docs: modify task specification for issue ${{ steps.pr_details.outputs.issue_number }}
                ```
 
             3. Use the `git` tool to push your changes.
