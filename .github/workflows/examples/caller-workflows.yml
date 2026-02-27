@@ -48,6 +48,7 @@ jobs:
       CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
+      GH_PAT: ${{ secrets.PAT_TOKEN }}
 
 # -----------------------------------------------------------------------------
 # 文件 2: ai-tech-design-trigger.yml

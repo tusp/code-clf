@@ -28,6 +28,8 @@ on:
         required: true
       AI_PROXY_GATEWAY_URL:
         required: true
+      GH_PAT:
+        required: true
 
 permissions:
   id-token: write
@@ -147,6 +149,34 @@ jobs:
 
       - name: Prepare Directory Structure
         run: mkdir -p .sdd/specs/delta
+
+      - name: Download schemas from aict-spec-schema
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          if [ -d ".schemas" ]; then
+            echo "ℹ️ .schemas/ already exists in repo, skipping download"
+          else
+            echo "📥 Downloading schemas from ndhy-ai-coding/aict-spec-schema..."
+
+            git clone --depth 1 --filter=blob:none --sparse \
+              https://x-access-token:${GH_TOKEN}@github.com/ndhy-ai-coding/aict-spec-schema.git \
+              _schema_repo
+
+            cd _schema_repo
+            git sparse-checkout set .schemas
+            cd ..
+
+            if [ -d "_schema_repo/.schemas" ]; then
+              cp -r _schema_repo/.schemas .schemas
+              echo "✅ Downloaded schemas successfully"
+              ls -la .schemas/
+            else
+              echo "⚠️ Failed to download schemas - .schemas directory not found, continuing without schemas"
+            fi
+
+            rm -rf _schema_repo
+          fi
 
       - name: Generate requirement analysis
         id: generate_doc
