@@ -26,21 +26,6 @@ on:
         required: false
         default: ""
         description: "Bot name for command prefix"
-    secrets:
-      CALLER_GITHUB_TOKEN:
-        required: true
-      PAT_TOKEN:
-        required: true
-      OPENAI_API_KEY:
-        required: true
-      GEMINI_API_KEY:
-        required: true
-      AI_PROXY_GATEWAY_URL:
-        required: true
-      CODEX_MODEL:
-        required: true
-      GEMINI_MODEL:
-        required: true
 
 permissions:
   contents: read
@@ -63,7 +48,7 @@ jobs:
           BOT_NAME: ${{ inputs.bot_name }}
           COMMENT_BODY: ${{ inputs.comment_body }}
         with:
-          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const botName = (process.env.BOT_NAME || '').trim();
             const commandPrefix = botName ? `@${botName} /review` : '';
@@ -146,7 +131,7 @@ jobs:
           EXPECTED_LABEL: ai-task-breakdown
           PR_NUMBER: ${{ steps.pr_context.outputs.pr_number }}
         with:
-          github-token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const [owner, repo] = "${{ inputs.repository }}".split("/");
             const expectedLabel = process.env.EXPECTED_LABEL;
@@ -240,7 +225,7 @@ jobs:
         with:
           repository: ${{ inputs.repository }}
           ref: refs/pull/${{ steps.pr_context.outputs.pr_number }}/merge
-          token: ${{ secrets.CALLER_GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Pre-fetch base and head refs for the PR
         if: steps.validate_stage.outputs.should_run == 'true'

@@ -18,6 +18,9 @@
 # - BOT_NAME: 机器人名称（用于评论前缀）
 # - CODEX_MODEL: Codex 模型名称
 # - GEMINI_MODEL: Gemini 模型名称
+#
+# 注意：本示例使用 secrets: inherit 传递所有 secrets 给 reusable workflows，
+# 简化配置并避免遗漏。调用方仓库需要配置好上述所有 secrets。
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -44,11 +47,7 @@ jobs:
       repository: ${{ github.repository }}
       issue_number: ${{ github.event.issue.number }}
       main_branch: main
-    secrets:
-      CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
-      GH_PAT: ${{ secrets.PAT_TOKEN }}
+    secrets: inherit
 
 # -----------------------------------------------------------------------------
 # 文件 2: ai-tech-design-trigger.yml
@@ -71,11 +70,7 @@ jobs:
       repository: ${{ github.repository }}
       issue_number: ${{ github.event.issue.number }}
       main_branch: main
-    secrets:
-      CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
-      GH_PAT: ${{ secrets.PAT_TOKEN }}
+    secrets: inherit
 
 # -----------------------------------------------------------------------------
 # 文件 3: ai-task-breakdown-trigger.yml
@@ -98,11 +93,7 @@ jobs:
       repository: ${{ github.repository }}
       issue_number: ${{ github.event.issue.number }}
       main_branch: main
-    secrets:
-      CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
-      GH_PAT: ${{ secrets.PAT_TOKEN }}
+    secrets: inherit
 
 # -----------------------------------------------------------------------------
 # 文件 4: ai-coding-trigger.yml
@@ -125,11 +116,7 @@ jobs:
       repository: ${{ github.repository }}
       issue_number: ${{ github.event.issue.number }}
       main_branch: main
-    secrets:
-      CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
-      GH_PAT: ${{ secrets.PAT_TOKEN }}
+    secrets: inherit
 
 # -----------------------------------------------------------------------------
 # 文件 4.5: ai-archive-merge-trigger.yml
@@ -152,11 +139,7 @@ jobs:
       repository: ${{ github.repository }}
       issue_number: ${{ github.event.issue.number }}
       main_branch: main
-    secrets:
-      CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
-      GH_PAT: ${{ secrets.PAT_TOKEN }}
+    secrets: inherit
 
 # -----------------------------------------------------------------------------
 # 文件 5: ai-pr-review-trigger.yml
@@ -228,14 +211,7 @@ jobs:
       event_name: ${{ github.event_name }}
       comment_body: ${{ github.event.comment.body || '' }}
       bot_name: ${{ vars.BOT_NAME }}
-    secrets:
-      CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
-      CODEX_MODEL: ${{ secrets.CODEX_MODEL }}
-      GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+    secrets: inherit
 
   call-tech-design-review:
     needs: detect-stage
@@ -247,14 +223,7 @@ jobs:
       event_name: ${{ github.event_name }}
       comment_body: ${{ github.event.comment.body || '' }}
       bot_name: ${{ vars.BOT_NAME }}
-    secrets:
-      CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
-      CODEX_MODEL: ${{ secrets.CODEX_MODEL }}
-      GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+    secrets: inherit
 
   call-task-breakdown-review:
     needs: detect-stage
@@ -266,14 +235,7 @@ jobs:
       event_name: ${{ github.event_name }}
       comment_body: ${{ github.event.comment.body || '' }}
       bot_name: ${{ vars.BOT_NAME }}
-    secrets:
-      CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
-      CODEX_MODEL: ${{ secrets.CODEX_MODEL }}
-      GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+    secrets: inherit
 
   call-coding-review:
     needs: detect-stage
@@ -285,14 +247,7 @@ jobs:
       event_name: ${{ github.event_name }}
       comment_body: ${{ github.event.comment.body || '' }}
       bot_name: ${{ vars.BOT_NAME }}
-    secrets:
-      CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
-      CODEX_MODEL: ${{ secrets.CODEX_MODEL }}
-      GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+    secrets: inherit
 
 # -----------------------------------------------------------------------------
 # 文件 6: ai-revise-trigger.yml
@@ -347,10 +302,7 @@ jobs:
       pr_number: ${{ github.event.issue.number }}
       comment_body: ${{ github.event.comment.body }}
       bot_name: ${{ vars.BOT_NAME }}
-    secrets:
-      CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
+    secrets: inherit
 
   call-tech-design-revise:
     needs: detect-and-revise
@@ -361,10 +313,7 @@ jobs:
       pr_number: ${{ github.event.issue.number }}
       comment_body: ${{ github.event.comment.body }}
       bot_name: ${{ vars.BOT_NAME }}
-    secrets:
-      CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
+    secrets: inherit
 
   call-task-breakdown-revise:
     needs: detect-and-revise
@@ -375,10 +324,7 @@ jobs:
       pr_number: ${{ github.event.issue.number }}
       comment_body: ${{ github.event.comment.body }}
       bot_name: ${{ vars.BOT_NAME }}
-    secrets:
-      CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
+    secrets: inherit
 
   call-coding-revise:
     needs: detect-and-revise
@@ -389,10 +335,7 @@ jobs:
       pr_number: ${{ github.event.issue.number }}
       comment_body: ${{ github.event.comment.body }}
       bot_name: ${{ vars.BOT_NAME }}
-    secrets:
-      CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      AI_PROXY_GATEWAY_URL: ${{ secrets.AI_PROXY_GATEWAY_URL }}
+    secrets: inherit
 
 # -----------------------------------------------------------------------------
 # 文件 7: auto-label-update-trigger.yml
@@ -416,8 +359,7 @@ jobs:
       pr_merged: true
       pr_title: ${{ github.event.pull_request.title }}
       pr_body: ${{ github.event.pull_request.body || '' }}
-    secrets:
-      CALLER_GITHUB_TOKEN: ${{ secrets.PAT_TOKEN }}
+    secrets: inherit
 
 # -----------------------------------------------------------------------------
 # 文件 8: issue-branch-trigger.yml
@@ -436,5 +378,4 @@ jobs:
       repository: ${{ github.repository }}
       issue_number: ${{ github.event.issue.number }}
       default_branch: main
-    secrets:
-      CALLER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    secrets: inherit
