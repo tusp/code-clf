@@ -28,8 +28,6 @@ on:
         required: true
       AI_PROXY_GATEWAY_URL:
         required: true
-      GH_PAT:
-        required: true
 
 permissions:
   id-token: write
