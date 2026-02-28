@@ -48,6 +48,15 @@ jobs:
           script: |
             const [owner, repo] = '${{ inputs.repository }}'.split('/');
             const issueNumber = ${{ inputs.issue_number }};
+            const testCaseRepo = '${{ inputs.test_case_repo }}';
+
+            // Check if test_case_repo is empty
+            if (!testCaseRepo || testCaseRepo.trim() === '') {
+              core.warning('⏭️ 没有指定用例仓库，跳过测试用例生成');
+              core.notice('测试用例生成已跳过，请在代码仓库变量中配置用例仓库地址TEST_CASE_REPO（格式：org/repo）');
+              core.setOutput('should_run', 'false');
+              return;
+            }
 
             let requirementTester = '';
             try {
