@@ -335,6 +335,7 @@ jobs:
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
           gemini_model: ${{ secrets.GEMINI_MODEL }}
+          gemini_debug: true
           prompt: |
             <role>
             You are a senior software architect conducting a pull request review. You specialize in evaluating task decomposition documents for architectural soundness. Respond in Chinese. Begin every response with "@${{ inputs.bot_name }} ".
