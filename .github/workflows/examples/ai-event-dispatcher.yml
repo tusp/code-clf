@@ -34,6 +34,8 @@ run-name: >-
       && format('[PR #{0}] 合并 - {1}', github.event.pull_request.number, github.event.pull_request.title)
     || github.event_name == 'pull_request_review'
       && format('[PR #{0}] Review - {1}', github.event.pull_request.number, github.event.pull_request.title)
+    || github.event_name == 'repository_dispatch'
+      && format('[Dispatch] {0}', github.event.action)
     || format('{0}:{1}', github.event_name, github.event.action)
   }}
 
@@ -44,6 +46,7 @@ run-name: >-
 # ╚══════════════════════════════════════════════════════════════╝
 
 on:
+  repository_dispatch:
   issues:
     types: [opened, labeled, closed, reopened, assigned, edited]
   pull_request:
