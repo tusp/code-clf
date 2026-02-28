@@ -280,50 +280,13 @@ jobs:
               core.warning(`Failed to get test_case_repo default branch, using '${tcDefaultBranch}': ${error.message}`);
             }
 
-            // 4. 触发 test_case_repo 的 ai-generate-test-cases.yml workflow（使用 PAT_TOKEN 跨仓库权限）
-            console.log(`Triggering workflow in ${testCaseRepo} on branch ${tcDefaultBranch}...`);
+            // 4. 发送 repository_dispatch 事件到 test_case_repo（使用 PAT_TOKEN 跨仓库权限）
+            console.log(`Dispatching repository event to ${testCaseRepo} (default branch: ${tcDefaultBranch})...`);
             const patToken = process.env.PAT_TOKEN;
-            
-            // 4.1 先获取 workflow ID
-            let workflowId = 'ai-generate-test-cases.yml';
-            try {
-              const workflowsResponse = await fetch(
-                `https://api.github.com/repos/${testCaseRepo}/actions/workflows`,
-                {
-                  headers: {
-                    'Authorization': `Bearer ${patToken}`,
-                    'Accept': 'application/vnd.github+json',
-                    'X-GitHub-Api-Version': '2022-11-28'
-                  }
-                }
-              );
-              
-              if (workflowsResponse.ok) {
-                const workflowsData = await workflowsResponse.json();
-                const targetWorkflow = workflowsData.workflows.find(w => 
-                  w.name === 'Step 5-1 AI 测试用例生成 (reusable)' || 
-                  w.path === '.github/workflows/ai-generate-test-cases.yml'
-                );
-                
-                if (targetWorkflow) {
-                  workflowId = targetWorkflow.id;
-                  console.log(`Found workflow ID: ${workflowId}`);
-                } else {
-                  console.log(`Workflow not found in list, using filename: ${workflowId}`);
-                  console.log(`Available workflows:`, workflowsData.workflows.map(w => ({name: w.name, path: w.path, id: w.id})));
-                }
-              } else {
-                console.log(`Failed to fetch workflows list, using filename: ${workflowId}`);
-              }
-            } catch (error) {
-              console.log(`Failed to get workflow ID: ${error.message}, using filename: ${workflowId}`);
-            }
-            
-            // 4.2 触发 workflow
-            const dispatchUrl = `https://api.github.com/repos/${testCaseRepo}/actions/workflows/${workflowId}/dispatches`;
+
+            const dispatchUrl = `https://api.github.com/repos/${testCaseRepo}/dispatches`;
             console.log(`Dispatch URL: ${dispatchUrl}`);
-            console.log(`Ref: ${tcDefaultBranch}`);
-            
+
             const dispatchResponse = await fetch(dispatchUrl, {
               method: 'POST',
               headers: {
@@ -333,29 +296,32 @@ jobs:
                 'Content-Type': 'application/json'
               },
               body: JSON.stringify({
-                ref: tcDefaultBranch,
-                inputs: {
+                event_type: 'ai_generate_test_cases',
+                client_payload: {
                   requirement: requirementContent,
                   tech_design: techDesignContent,
                   issue_url: issueUrl,
-                  qa: requirementTester
+                  qa: requirementTester,
+                  source_repo: `${owner}/${repo}`,
+                  source_branch: issueBranch,
+                  target_default_branch: tcDefaultBranch
                 }
               })
-            });
+            );
 
             console.log(`Dispatch response status: ${dispatchResponse.status}`);
 
             if (!dispatchResponse.ok) {
               const responseText = await dispatchResponse.text();
               console.log(`Dispatch error response: ${responseText}`);
-              core.setOutput('comment_body', `❌ 测试用例生成触发失败\n\n错误信息: workflow dispatch failed with status ${dispatchResponse.status}: ${responseText}`);
-              core.setFailed(`workflow dispatch failed with status ${dispatchResponse.status}: ${responseText}`);
+              core.setOutput('comment_body', `❌ 测试用例生成触发失败\n\n错误信息: repository_dispatch failed with status ${dispatchResponse.status}: ${responseText}`);
+              core.setFailed(`repository_dispatch failed with status ${dispatchResponse.status}: ${responseText}`);
               return;
             }
 
-            console.log('✅ Test case generation workflow triggered successfully');
-            const actionsUrl = `https://github.com/${testCaseRepo}/actions/workflows/ai-generate-test-cases.yml`;
-            const commentBody = `🧪 测试用例生成已触发\n\n` +
+            console.log('✅ Test case generation event dispatched successfully');
+            const actionsUrl = `https://github.com/${testCaseRepo}/actions`;
+            const commentBody = `🧪 测试用例生成事件已触发\n\n` +
               `- 测试用例仓库: [${testCaseRepo}](${actionsUrl})\n` +
               `- issue_url: ${issueUrl}\n` +
               `- qa: ${requirementTester}\n`;
