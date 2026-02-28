@@ -338,7 +338,7 @@ jobs:
           script: |
             const [owner, repo] = "${{ inputs.repository }}".split("/");
             const issueNumber = ${{ inputs.issue_number }};
-            const commentBody = `${{ steps.trigger_workflow.outputs.comment_body }}`;
+            const commentBody = process.env.COMMENT_BODY || '';
 
             if (!commentBody) {
               core.info('No feedback comment to post.');
@@ -351,3 +351,5 @@ jobs:
               issue_number: issueNumber,
               body: commentBody
             });
+        env:
+          COMMENT_BODY: ${{ steps.trigger_workflow.outputs.comment_body }}
