@@ -206,7 +206,7 @@ jobs:
         id: trigger_workflow
         uses: actions/github-script@v7
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.PAT_TOKEN }}
           script: |
             const issueNumber = '${{ inputs.issue_number }}';
             const [owner, repo] = "${{ inputs.repository }}".split("/");
@@ -266,33 +266,14 @@ jobs:
               core.warning(`Failed to read tech design file: ${error.message}`);
             }
 
-            // 3. 发送 repository_dispatch 事件到 test_case_repo（使用 PAT_TOKEN 跨仓库权限）
-            const patToken = process.env.PAT_TOKEN;
-            if (!patToken) {
-              core.setFailed('PAT_TOKEN is not set or empty');
-              return;
-            }
-            console.log(`PAT_TOKEN length: ${patToken.length}, prefix: ${patToken.substring(0, 7)}...`);
+            // 3. 发送 repository_dispatch 事件到 test_case_repo
             console.log(`Target repo: "${testCaseRepo}"`);
-
             const [tcOwner, tcRepo] = testCaseRepo.split('/');
-            const { getOctokit } = require('@actions/github');
-            const patOctokit = getOctokit(patToken);
-
-            // 验证 PAT_TOKEN 对目标仓库的访问权限
-            try {
-              const { data: repoInfo } = await patOctokit.rest.repos.get({ owner: tcOwner, repo: tcRepo });
-              console.log(`✅ PAT_TOKEN can access repo: ${repoInfo.full_name}, permissions: ${JSON.stringify(repoInfo.permissions)}`);
-            } catch (error) {
-              core.setFailed(`PAT_TOKEN cannot access repo ${testCaseRepo}: ${error.message}`);
-              core.setOutput('comment_body', `❌ 测试用例生成触发失败\n\nPAT_TOKEN 无法访问目标仓库 ${testCaseRepo}，请检查 PAT 的仓库访问范围`);
-              return;
-            }
 
             // 发送 repository_dispatch 事件
             console.log(`Sending repository_dispatch event to ${testCaseRepo}...`);
             try {
-              await patOctokit.rest.repos.createDispatchEvent({
+              await github.rest.repos.createDispatchEvent({
                 owner: tcOwner,
                 repo: tcRepo,
                 event_type: 'ai_generate_test_cases',
@@ -317,8 +298,6 @@ jobs:
               `- qa: ${requirementTester}\n`;
 
             core.setOutput('comment_body', commentBody);
-        env:
-          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
 
       - name: Report feedback
         if: always()
