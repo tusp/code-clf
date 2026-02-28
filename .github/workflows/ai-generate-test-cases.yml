@@ -208,11 +208,11 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const issueNumber = '${{ inputs.issue_number }}';
-            const [owner, repo] = "${{ inputs.repository }}".split("/");
-            const testCaseRepo = '${{ inputs.test_case_repo }}';
-            const issueBranch = '${{ steps.ensure_branches.outputs.issue_branch }}';
-            const requirementTester = '${{ needs.pre-check.outputs.requirement_tester }}';
+            const issueNumber = process.env.ISSUE_NUMBER || '';
+            const [owner, repo] = (process.env.REPOSITORY || '').split('/');
+            const testCaseRepo = process.env.TEST_CASE_REPO || '';
+            const issueBranch = process.env.ISSUE_BRANCH || '';
+            const requirementTester = process.env.REQUIREMENT_TESTER || '';
 
             // 1. 获取 issue 信息
             let issueUrl = '';
@@ -328,6 +328,11 @@ jobs:
 
             core.setOutput('comment_body', commentBody);
         env:
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          REPOSITORY: ${{ inputs.repository }}
+          TEST_CASE_REPO: ${{ inputs.test_case_repo }}
+          ISSUE_BRANCH: ${{ steps.ensure_branches.outputs.issue_branch }}
+          REQUIREMENT_TESTER: ${{ needs.pre-check.outputs.requirement_tester }}
           PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
 
       - name: Report feedback
