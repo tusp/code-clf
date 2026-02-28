@@ -275,55 +275,37 @@ jobs:
             console.log(`PAT_TOKEN length: ${patToken.length}, prefix: ${patToken.substring(0, 7)}...`);
             console.log(`Target repo: "${testCaseRepo}"`);
 
-            // 先验证 PAT_TOKEN 对目标仓库的访问权限
-            const verifyResponse = await fetch(
-              `https://api.github.com/repos/${testCaseRepo}`,
-              {
-                headers: {
-                  'Authorization': `Bearer ${patToken}`,
-                  'Accept': 'application/vnd.github+json',
-                  'X-GitHub-Api-Version': '2022-11-28'
-                }
-              }
-            );
-            if (!verifyResponse.ok) {
-              const verifyText = await verifyResponse.text();
-              core.setFailed(`PAT_TOKEN cannot access repo ${testCaseRepo} (status ${verifyResponse.status}): ${verifyText}`);
+            const [tcOwner, tcRepo] = testCaseRepo.split('/');
+            const { getOctokit } = require('@actions/github');
+            const patOctokit = getOctokit(patToken);
+
+            // 验证 PAT_TOKEN 对目标仓库的访问权限
+            try {
+              const { data: repoInfo } = await patOctokit.rest.repos.get({ owner: tcOwner, repo: tcRepo });
+              console.log(`✅ PAT_TOKEN can access repo: ${repoInfo.full_name}, permissions: ${JSON.stringify(repoInfo.permissions)}`);
+            } catch (error) {
+              core.setFailed(`PAT_TOKEN cannot access repo ${testCaseRepo}: ${error.message}`);
               core.setOutput('comment_body', `❌ 测试用例生成触发失败\n\nPAT_TOKEN 无法访问目标仓库 ${testCaseRepo}，请检查 PAT 的仓库访问范围`);
               return;
             }
-            const repoInfo = await verifyResponse.json();
-            console.log(`✅ PAT_TOKEN can access repo: ${repoInfo.full_name}, permissions: ${JSON.stringify(repoInfo.permissions)}`);
 
+            // 发送 repository_dispatch 事件
             console.log(`Sending repository_dispatch event to ${testCaseRepo}...`);
-            const dispatchResponse = await fetch(
-              `https://api.github.com/repos/${testCaseRepo}/dispatches`,
-              {
-                method: 'POST',
-                headers: {
-                  'Authorization': `Bearer ${patToken}`,
-                  'Accept': 'application/vnd.github+json',
-                  'X-GitHub-Api-Version': '2022-11-28',
-                  'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                  event_type: 'ai_generate_test_cases',
-                  client_payload: {
-                    requirement: requirementContent,
-                    tech_design: techDesignContent,
-                    issue_url: issueUrl,
-                    qa: requirementTester
-                  }
-                })
-              }
-            );
-
-            console.log(`Dispatch response status: ${dispatchResponse.status}`);
-
-            if (!dispatchResponse.ok) {
-              const responseText = await dispatchResponse.text();
-              core.setOutput('comment_body', `❌ 测试用例生成触发失败\n\n错误信息: repository dispatch failed with status ${dispatchResponse.status}: ${responseText}`);
-              core.setFailed(`repository dispatch failed with status ${dispatchResponse.status}: ${responseText}`);
+            try {
+              await patOctokit.rest.repos.createDispatchEvent({
+                owner: tcOwner,
+                repo: tcRepo,
+                event_type: 'ai_generate_test_cases',
+                client_payload: {
+                  requirement: requirementContent,
+                  tech_design: techDesignContent,
+                  issue_url: issueUrl,
+                  qa: requirementTester
+                }
+              });
+            } catch (error) {
+              core.setOutput('comment_body', `❌ 测试用例生成触发失败\n\n错误信息: ${error.message}`);
+              core.setFailed(`repository dispatch failed: ${error.message}`);
               return;
             }
 
