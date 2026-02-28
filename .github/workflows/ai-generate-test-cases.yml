@@ -273,8 +273,29 @@ jobs:
               return;
             }
             console.log(`PAT_TOKEN length: ${patToken.length}, prefix: ${patToken.substring(0, 7)}...`);
+            console.log(`Target repo: "${testCaseRepo}"`);
+
+            // 先验证 PAT_TOKEN 对目标仓库的访问权限
+            const verifyResponse = await fetch(
+              `https://api.github.com/repos/${testCaseRepo}`,
+              {
+                headers: {
+                  'Authorization': `Bearer ${patToken}`,
+                  'Accept': 'application/vnd.github+json',
+                  'X-GitHub-Api-Version': '2022-11-28'
+                }
+              }
+            );
+            if (!verifyResponse.ok) {
+              const verifyText = await verifyResponse.text();
+              core.setFailed(`PAT_TOKEN cannot access repo ${testCaseRepo} (status ${verifyResponse.status}): ${verifyText}`);
+              core.setOutput('comment_body', `❌ 测试用例生成触发失败\n\nPAT_TOKEN 无法访问目标仓库 ${testCaseRepo}，请检查 PAT 的仓库访问范围`);
+              return;
+            }
+            const repoInfo = await verifyResponse.json();
+            console.log(`✅ PAT_TOKEN can access repo: ${repoInfo.full_name}, permissions: ${JSON.stringify(repoInfo.permissions)}`);
+
             console.log(`Sending repository_dispatch event to ${testCaseRepo}...`);
-            console.log(`API URL: https://api.github.com/repos/${testCaseRepo}/dispatches`);
             const dispatchResponse = await fetch(
               `https://api.github.com/repos/${testCaseRepo}/dispatches`,
               {
