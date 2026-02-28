@@ -267,8 +267,14 @@ jobs:
             }
 
             // 3. 发送 repository_dispatch 事件到 test_case_repo（使用 PAT_TOKEN 跨仓库权限）
-            console.log(`Sending repository_dispatch event to ${testCaseRepo}...`);
             const patToken = process.env.PAT_TOKEN;
+            if (!patToken) {
+              core.setFailed('PAT_TOKEN is not set or empty');
+              return;
+            }
+            console.log(`PAT_TOKEN length: ${patToken.length}, prefix: ${patToken.substring(0, 7)}...`);
+            console.log(`Sending repository_dispatch event to ${testCaseRepo}...`);
+            console.log(`API URL: https://api.github.com/repos/${testCaseRepo}/dispatches`);
             const dispatchResponse = await fetch(
               `https://api.github.com/repos/${testCaseRepo}/dispatches`,
               {
