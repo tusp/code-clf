@@ -266,25 +266,11 @@ jobs:
               core.warning(`Failed to read tech design file: ${error.message}`);
             }
 
-            // 3. 获取 test_case_repo 的默认分支
-            const [tcOwner, tcRepo] = testCaseRepo.split('/');
-            let tcDefaultBranch = 'master';
-            try {
-              const { data: repoData } = await github.rest.repos.get({
-                owner: tcOwner,
-                repo: tcRepo
-              });
-              tcDefaultBranch = repoData.default_branch || 'master';
-              console.log(`test_case_repo default branch: ${tcDefaultBranch}`);
-            } catch (error) {
-              core.warning(`Failed to get test_case_repo default branch, using '${tcDefaultBranch}': ${error.message}`);
-            }
-
-            // 4. 触发 test_case_repo 的 ai-generate-test-cases.yml workflow（使用 PAT_TOKEN 跨仓库权限）
-            console.log(`Triggering workflow in ${testCaseRepo} on branch ${tcDefaultBranch}...`);
+            // 3. 发送 repository_dispatch 事件到 test_case_repo（使用 PAT_TOKEN 跨仓库权限）
+            console.log(`Sending repository_dispatch event to ${testCaseRepo}...`);
             const patToken = process.env.PAT_TOKEN;
             const dispatchResponse = await fetch(
-              `https://api.github.com/repos/${testCaseRepo}/actions/workflows/ai-generate-test-cases.yml/dispatches`,
+              `https://api.github.com/repos/${testCaseRepo}/dispatches`,
               {
                 method: 'POST',
                 headers: {
@@ -294,8 +280,8 @@ jobs:
                   'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({
-                  ref: tcDefaultBranch,
-                  inputs: {
+                  event_type: 'ai_generate_test_cases',
+                  client_payload: {
                     requirement: requirementContent,
                     tech_design: techDesignContent,
                     issue_url: issueUrl,
@@ -309,13 +295,13 @@ jobs:
 
             if (!dispatchResponse.ok) {
               const responseText = await dispatchResponse.text();
-              core.setOutput('comment_body', `❌ 测试用例生成触发失败\n\n错误信息: workflow dispatch failed with status ${dispatchResponse.status}: ${responseText}`);
-              core.setFailed(`workflow dispatch failed with status ${dispatchResponse.status}: ${responseText}`);
+              core.setOutput('comment_body', `❌ 测试用例生成触发失败\n\n错误信息: repository dispatch failed with status ${dispatchResponse.status}: ${responseText}`);
+              core.setFailed(`repository dispatch failed with status ${dispatchResponse.status}: ${responseText}`);
               return;
             }
 
-            console.log('✅ Test case generation workflow triggered successfully');
-            const actionsUrl = `https://github.com/${testCaseRepo}/actions/workflows/ai-generate-test-cases.yml`;
+            console.log('✅ Test case generation workflow triggered successfully via repository_dispatch');
+            const actionsUrl = `https://github.com/${testCaseRepo}/actions`;
             const commentBody = `🧪 测试用例生成已触发\n\n` +
               `- 测试用例仓库: [${testCaseRepo}](${actionsUrl})\n` +
               `- issue_url: ${issueUrl}\n` +
