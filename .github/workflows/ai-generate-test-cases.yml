@@ -19,11 +19,7 @@ on:
       test_case_repo:
         type: string
         required: true
-        description: "Test case repository URL or identifier"
-    secrets:
-      TESTCORTEX_API_KEY:
-        required: false
-        description: "API key for HMAC-SHA256 signing when calling TestCortex service. If not provided, the workflow will be skipped."
+        description: "Test case repository full name (e.g. org/repo), used to trigger the test case generation workflow"
 
 permissions:
   id-token: write
@@ -41,25 +37,11 @@ jobs:
       group: test-cases-issue-${{ inputs.issue_number }}
       cancel-in-progress: true
     outputs:
-      should_run: ${{ steps.final_check.outputs.should_run }}
+      should_run: ${{ steps.parse_tester.outputs.should_run }}
       requirement_tester: ${{ steps.parse_tester.outputs.requirement_tester }}
     steps:
-      - name: Check TESTCORTEX_API_KEY availability
-        id: check_api_key
-        env:
-          HAS_API_KEY: ${{ secrets.TESTCORTEX_API_KEY != '' }}
-        run: |
-          if [ "$HAS_API_KEY" != "true" ]; then
-            echo "⏭️ TESTCORTEX_API_KEY 未配置，跳过测试用例生成"
-            echo "api_key_available=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "✅ TESTCORTEX_API_KEY 已配置"
-            echo "api_key_available=true" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Parse requirement tester from issue
         id: parse_tester
-        if: steps.check_api_key.outputs.api_key_available == 'true'
         uses: actions/github-script@v7
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -98,17 +80,6 @@ jobs:
             core.setOutput('should_run', 'true');
             core.setOutput('requirement_tester', requirementTester);
 
-      - name: Final should_run check
-        id: final_check
-        run: |
-          API_KEY_OK="${{ steps.check_api_key.outputs.api_key_available }}"
-          TESTER_OK="${{ steps.parse_tester.outputs.should_run }}"
-          if [ "$API_KEY_OK" = "true" ] && [ "$TESTER_OK" = "true" ]; then
-            echo "should_run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "should_run=false" >> "$GITHUB_OUTPUT"
-          fi
-
   generate-test-cases:
     name: "AI 测试用例生成"
     needs: pre-check
@@ -128,7 +99,7 @@ jobs:
             const inputMainBranch = '${{ inputs.main_branch }}';
             const [owner, repo] = '${{ inputs.repository }}'.split('/');
             const issueNumber = ${{ inputs.issue_number }};
-            
+
             // 优先从 issue body 解析
             try {
               const { data: issue } = await github.rest.issues.get({
@@ -136,10 +107,10 @@ jobs:
                 repo,
                 issue_number: issueNumber
               });
-            
+
               const body = issue.body || '';
               const match = body.match(/### 主分支\s*\n\n([^\n]+)/i);
-            
+
               if (match && match[1].trim()) {
                 const mainBranch = match[1].trim();
                 // 忽略 GitHub Issue 表单未填写时的默认值
@@ -152,14 +123,14 @@ jobs:
             } catch (error) {
               core.warning(`Failed to fetch issue: ${error.message}`);
             }
-            
+
             // 其次使用 caller 传入的值
             if (inputMainBranch) {
               core.setOutput('main_branch', inputMainBranch);
               core.info(`Using main_branch from workflow input: ${inputMainBranch}`);
               return;
             }
-            
+
             // 默认使用 main
             core.setOutput('main_branch', 'main');
             core.info(`Using default main_branch: main`);
@@ -222,11 +193,9 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Collect Information and Call API
-        id: call_api
+      - name: Collect Information and Trigger Test Case Workflow
+        id: trigger_workflow
         uses: actions/github-script@v7
-        env:
-          TESTCORTEX_API_KEY: ${{ secrets.TESTCORTEX_API_KEY }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -234,7 +203,6 @@ jobs:
             const [owner, repo] = "${{ inputs.repository }}".split("/");
             const testCaseRepo = '${{ inputs.test_case_repo }}';
             const issueBranch = '${{ steps.ensure_branches.outputs.issue_branch }}';
-            
             const requirementTester = '${{ needs.pre-check.outputs.requirement_tester }}';
 
             // 1. 获取 issue 信息
@@ -251,19 +219,19 @@ jobs:
               core.setFailed(`Failed to fetch issue #${issueNumber}: ${error.message}`);
               return;
             }
-            
+
             // 2. 从文件系统读取文档文件内容
             const fs = require('fs');
             const requirementFile = `docs/requirements/issue-${issueNumber}.md`;
             const techDesignFile = `docs/tech-design/issue-${issueNumber}.md`;
-            
+
             console.log(`Issue branch: ${issueBranch}`);
             console.log(`Reading requirement file: ${requirementFile}`);
             console.log(`Reading tech design file: ${techDesignFile}`);
-            
+
             let requirementContent = '';
             let techDesignContent = '';
-            
+
             // 从文件系统读取需求文档内容（必须存在）
             try {
               if (!fs.existsSync(requirementFile)) {
@@ -276,7 +244,7 @@ jobs:
               core.setFailed(`Failed to read requirement file: ${error.message}`);
               return;
             }
-            
+
             // 从文件系统读取技术设计文档内容（可选）
             try {
               if (fs.existsSync(techDesignFile)) {
@@ -288,90 +256,65 @@ jobs:
             } catch (error) {
               core.warning(`Failed to read tech design file: ${error.message}`);
             }
-            
-            // 3. 准备 API 请求数据（对文档内容进行 base64 编码）
-            const requirementBase64 = Buffer.from(requirementContent, 'utf-8').toString('base64');
-            const techDesignBase64 = techDesignContent ? Buffer.from(techDesignContent, 'utf-8').toString('base64') : '';
 
-            const apiUrl = 'https://ai-test-service-new.aiae.ndhy.com/v1/github/tasks/webhook/createTestCaseTask';
-            const requestBody = {
-              test_case_repo: testCaseRepo,
-              issue_url: issueUrl,
-              //issue_number: issueNumber,
-              //repository: '${{ inputs.repository }}',
-              requirement: requirementBase64,
-              tech_design: techDesignBase64,
-              qa: requirementTester
-            };
-            
-            console.log('Calling test case generation API...');
-            console.log('Request body:', JSON.stringify({
-              ...requestBody,
-              tech_design: `${techDesignContent.substring(0, 100)}... (${techDesignContent.length} chars)`,
-              requirement: `${requirementContent.substring(0, 100)}... (${requirementContent.length} chars)`
-            }, null, 2));
-            
-            // 4. HMAC-SHA256 签名 & 调用 API
-            const crypto = require('crypto');
-            const bodyString = JSON.stringify(requestBody);
-            const timestamp = Math.floor(Date.now() / 1000).toString();
-            const nonce = crypto.randomUUID();
-
-            // 签名数据 = timestamp + nonce + body
-            const signPayload = timestamp + nonce + bodyString;
-            const signature = crypto
-              .createHmac('sha256', process.env.TESTCORTEX_API_KEY)
-              .update(signPayload)
-              .digest('hex');
-
-            console.log(`HMAC signature generated (timestamp=${timestamp}, nonce=${nonce})`);
-
+            // 3. 获取 test_case_repo 的默认分支
+            const [tcOwner, tcRepo] = testCaseRepo.split('/');
+            let tcDefaultBranch = 'master';
             try {
-              const response = await fetch(apiUrl, {
+              const { data: repoData } = await github.rest.repos.get({
+                owner: tcOwner,
+                repo: tcRepo
+              });
+              tcDefaultBranch = repoData.default_branch || 'master';
+              console.log(`test_case_repo default branch: ${tcDefaultBranch}`);
+            } catch (error) {
+              core.warning(`Failed to get test_case_repo default branch, using '${tcDefaultBranch}': ${error.message}`);
+            }
+
+            // 4. 触发 test_case_repo 的 ai-generate-test-cases.yml workflow（使用 PAT_TOKEN 跨仓库权限）
+            console.log(`Triggering workflow in ${testCaseRepo} on branch ${tcDefaultBranch}...`);
+            const patToken = process.env.PAT_TOKEN;
+            const dispatchResponse = await fetch(
+              `https://api.github.com/repos/${testCaseRepo}/actions/workflows/ai-generate-test-cases.yml/dispatches`,
+              {
                 method: 'POST',
                 headers: {
-                  'Content-Type': 'application/json',
-                  'Accept': 'application/json',
-                  'X-AICT-Signature': signature,
-                  'X-AICT-Timestamp': timestamp,
-                  'X-AICT-Nonce': nonce
+                  'Authorization': `Bearer ${patToken}`,
+                  'Accept': 'application/vnd.github+json',
+                  'X-GitHub-Api-Version': '2022-11-28',
+                  'Content-Type': 'application/json'
                 },
-                body: bodyString
-              });
-            
-              const responseText = await response.text();
-              console.log(`API Response Status: ${response.status}`);
-              console.log(`API Response Body: ${responseText}`);
-            
-              if (!response.ok) {
-                core.setOutput('comment_body', `❌ 测试用例生成失败\n\n错误信息: API call failed with status ${response.status}: ${responseText}`);
-                core.setFailed(`API call failed with status ${response.status}: ${responseText}`);
-                return;
+                body: JSON.stringify({
+                  ref: tcDefaultBranch,
+                  inputs: {
+                    requirement: requirementContent,
+                    tech_design: techDesignContent,
+                    issue_url: issueUrl,
+                    qa: requirementTester
+                  }
+                })
               }
-            
-              let responseData = {};
-              try {
-                responseData = JSON.parse(responseText);
-              } catch (parseError) {
-                core.setOutput('comment_body', `❌ 测试用例生成失败\n\n错误信息: Invalid JSON response: ${parseError.message}`);
-                core.setFailed(`Invalid JSON response: ${parseError.message}`);
-                return;
-              }
+            );
 
-              console.log('✅ Test case generation API called successfully');
-              console.log('Response:', JSON.stringify(responseData, null, 2));
+            console.log(`Dispatch response status: ${dispatchResponse.status}`);
 
-              const taskId = responseData.task_id || '';
-              const historyUrl = taskId ? `https://ai-test.ndhy.com/history/${taskId}` : '';
-              const commentBody = `🧪 测试用例生成已触发\n\n` +
-                `- 测试用例仓库: ${testCaseRepo}\n` +
-                (taskId ? `- [查看链接](${historyUrl})\n` : '');
-
-              core.setOutput('comment_body', commentBody);
-            } catch (error) {
-              core.setOutput('comment_body', `❌ 测试用例生成失败\n\n错误信息: ${error.message}`);
-              core.setFailed(`Failed to call test case generation API: ${error.message}`);
+            if (!dispatchResponse.ok) {
+              const responseText = await dispatchResponse.text();
+              core.setOutput('comment_body', `❌ 测试用例生成触发失败\n\n错误信息: workflow dispatch failed with status ${dispatchResponse.status}: ${responseText}`);
+              core.setFailed(`workflow dispatch failed with status ${dispatchResponse.status}: ${responseText}`);
+              return;
             }
+
+            console.log('✅ Test case generation workflow triggered successfully');
+            const actionsUrl = `https://github.com/${testCaseRepo}/actions/workflows/ai-generate-test-cases.yml`;
+            const commentBody = `🧪 测试用例生成已触发\n\n` +
+              `- 测试用例仓库: [${testCaseRepo}](${actionsUrl})\n` +
+              `- issue_url: ${issueUrl}\n` +
+              `- qa: ${requirementTester}\n`;
+
+            core.setOutput('comment_body', commentBody);
+        env:
+          PAT_TOKEN: ${{ secrets.PAT_TOKEN }}
 
       - name: Report feedback
         if: always()
@@ -381,7 +324,7 @@ jobs:
           script: |
             const [owner, repo] = "${{ inputs.repository }}".split("/");
             const issueNumber = ${{ inputs.issue_number }};
-            const commentBody = `${{ steps.call_api.outputs.comment_body }}`;
+            const commentBody = `${{ steps.trigger_workflow.outputs.comment_body }}`;
 
             if (!commentBody) {
               core.info('No feedback comment to post.');
@@ -394,5 +337,3 @@ jobs:
               issue_number: issueNumber,
               body: commentBody
             });
-
-
