@@ -202,17 +202,15 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Collect Information and Trigger Test Case Workflow
-        id: trigger_workflow
+      - name: Collect Information
+        id: collect_info
         uses: actions/github-script@v7
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const issueNumber = '${{ inputs.issue_number }}';
             const [owner, repo] = "${{ inputs.repository }}".split("/");
-            const testCaseRepo = '${{ inputs.test_case_repo }}';
             const issueBranch = '${{ steps.ensure_branches.outputs.issue_branch }}';
-            const requirementTester = '${{ needs.pre-check.outputs.requirement_tester }}';
 
             // 1. 获取 issue 信息
             let issueUrl = '';
@@ -266,23 +264,31 @@ jobs:
               core.warning(`Failed to read tech design file: ${error.message}`);
             }
 
-            // 3. 发送 repository_dispatch 事件到 test_case_repo（使用 TESTING_PAT_TOKEN 跨仓库权限）
-            const patToken = process.env.TESTING_PAT_TOKEN;
-            if (!patToken) {
-              core.setFailed('TESTING_PAT_TOKEN is not set or empty');
-              return;
-            }
-            console.log(`TESTING_PAT_TOKEN length: ${patToken.length}, prefix: ${patToken.substring(0, 7)}...`);
+            // 输出收集到的信息
+            core.setOutput('issue_url', issueUrl);
+            core.setOutput('requirement_content', requirementContent);
+            core.setOutput('tech_design_content', techDesignContent);
+
+      - name: Trigger Test Case Workflow
+        id: trigger_workflow
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.TESTING_PAT_TOKEN }}
+          script: |
+            const testCaseRepo = '${{ inputs.test_case_repo }}';
+            const requirementTester = '${{ needs.pre-check.outputs.requirement_tester }}';
+            const issueUrl = `${{ steps.collect_info.outputs.issue_url }}`;
+            const requirementContent = `${{ steps.collect_info.outputs.requirement_content }}`;
+            const techDesignContent = `${{ steps.collect_info.outputs.tech_design_content }}`;
+
             console.log(`Target repo: "${testCaseRepo}"`);
 
             const [tcOwner, tcRepo] = testCaseRepo.split('/');
-            const { getOctokit } = require('@actions/github');
-            const patOctokit = getOctokit(patToken);
 
             // 发送 repository_dispatch 事件
             console.log(`Sending repository_dispatch event to ${testCaseRepo}...`);
             try {
-              await patOctokit.rest.repos.createDispatchEvent({
+              await github.rest.repos.createDispatchEvent({
                 owner: tcOwner,
                 repo: tcRepo,
                 event_type: 'ai_generate_test_cases',
@@ -307,8 +313,6 @@ jobs:
               `- qa: ${requirementTester}\n`;
 
             core.setOutput('comment_body', commentBody);
-        env:
-          TESTING_PAT_TOKEN: ${{ secrets.TESTING_PAT_TOKEN }}
 
       - name: Report feedback
         if: always()
