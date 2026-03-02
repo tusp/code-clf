@@ -49,6 +49,15 @@ jobs:
             const [owner, repo] = '${{ inputs.repository }}'.split('/');
             const issueNumber = ${{ inputs.issue_number }};
             const testCaseRepo = '${{ inputs.test_case_repo }}';
+            const testingPatToken = process.env.TESTING_PAT_TOKEN;
+
+            // Check if TESTING_PAT_TOKEN is available
+            if (!testingPatToken || testingPatToken.trim() === '') {
+              core.warning('⏭️ TESTING_PAT_TOKEN 未配置，跳过测试用例生成');
+              core.notice('测试用例生成已跳过，请在代码仓库 Secrets 中配置 TESTING_PAT_TOKEN 以启用跨仓库触发功能');
+              core.setOutput('should_run', 'false');
+              return;
+            }
 
             // Check if test_case_repo is empty
             if (!testCaseRepo || testCaseRepo.trim() === '') {
@@ -88,6 +97,8 @@ jobs:
             core.info(`✅ Requirement tester (99U): ${requirementTester}`);
             core.setOutput('should_run', 'true');
             core.setOutput('requirement_tester', requirementTester);
+        env:
+          TESTING_PAT_TOKEN: ${{ secrets.TESTING_PAT_TOKEN }}
 
   generate-test-cases:
     name: "AI 测试用例生成"
