@@ -295,7 +295,6 @@ jobs:
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
           gemini_model: ${{ secrets.GEMINI_MODEL }}
-          gemini_debug: true
           prompt: |
             This is PR #${{ steps.pr_context.outputs.pr_number }} for ${{ inputs.repository }}.
             Base SHA: ${{ steps.pr_context.outputs.base_sha }}
